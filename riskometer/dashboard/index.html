@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RiskOmeter — Global Geopolitical Risk Dashboard</title>
+  <meta name="description" content="Real-time global geopolitical risk monitor. R0–R5 risk levels across Middle East, Europe, Asia and beyond." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <!-- Top Navigation -->
+  <nav class="navbar">
+    <div class="nav-brand">
+      <div class="brand-icon">⚡</div>
+      <div class="brand-text">
+        <span class="brand-name">RiskOmeter</span>
+        <span class="brand-sub">Global Geopolitical Intelligence</span>
+      </div>
+    </div>
+    <div class="nav-stats">
+      <div class="stat-pill" id="stat-events">
+        <span class="stat-label">Events</span>
+        <span class="stat-value" id="val-events">—</span>
+      </div>
+      <div class="stat-pill" id="stat-high-risk">
+        <span class="stat-label">Highest Risk</span>
+        <span class="stat-value" id="val-high-risk">—</span>
+      </div>
+      <div class="stat-pill stat-pill-time">
+        <span class="stat-label">Last Update</span>
+        <span class="stat-value" id="val-last-update">—</span>
+      </div>
+    </div>
+    <div class="nav-controls">
+      <button class="btn-refresh" id="btn-refresh" onclick="triggerIngest()">
+        <span class="refresh-icon">↻</span> Refresh Now
+      </button>
+      <div class="live-indicator">
+        <span class="live-dot"></span>
+        <span>LIVE</span>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Alert Banner -->
+  <div class="alert-banner" id="alert-banner" style="display:none"></div>
+
+  <!-- Main Layout -->
+  <main class="main-layout">
+    <!-- Left: Map -->
+    <section class="map-panel">
+      <div class="panel-header">
+        <h2 class="panel-title">🗺 Global Risk Map</h2>
+        <div class="map-legend">
+          <span class="legend-item"><span class="dot" style="background:#22c55e"></span>R0</span>
+          <span class="legend-item"><span class="dot" style="background:#84cc16"></span>R1</span>
+          <span class="legend-item"><span class="dot" style="background:#eab308"></span>R2</span>
+          <span class="legend-item"><span class="dot" style="background:#f97316"></span>R3</span>
+          <span class="legend-item"><span class="dot" style="background:#ef4444"></span>R4</span>
+          <span class="legend-item"><span class="dot" style="background:#7c3aed"></span>R5</span>
+        </div>
+        <label class="toggle-label">
+          <input type="checkbox" id="mea-toggle" onchange="filterMEA(this.checked)" />
+          MEA Focus
+        </label>
+      </div>
+      <div id="map"></div>
+    </section>
+
+    <!-- Right: Table + Events -->
+    <section class="right-panel">
+      <!-- Risk Table -->
+      <div class="panel-card">
+        <div class="panel-header">
+          <h2 class="panel-title">📊 Risk Dashboard</h2>
+          <span class="region-count" id="region-count">—</span>
+        </div>
+        <div class="table-wrap">
+          <table class="risk-table">
+            <thead>
+              <tr>
+                <th>Region</th>
+                <th>Level</th>
+                <th>Score</th>
+                <th>Events</th>
+                <th>Trend</th>
+                <th>Cloud Impact</th>
+              </tr>
+            </thead>
+            <tbody id="risk-table-body">
+              <tr><td colspan="6" class="loading-cell">Loading risk data…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Live Event Feed -->
+      <div class="panel-card events-card">
+        <div class="panel-header">
+          <h2 class="panel-title">📡 Live Event Feed</h2>
+          <div class="feed-filters">
+            <button class="filter-btn active" onclick="filterFeed('all', this)">All</button>
+            <button class="filter-btn" onclick="filterFeed('mea', this)">MEA</button>
+            <button class="filter-btn" onclick="filterFeed('high', this)">High Sev.</button>
+          </div>
+        </div>
+        <div class="event-feed" id="event-feed">
+          <div class="loading-cell">Loading events…</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Cloud Impact Panel -->
+  <section class="cloud-panel">
+    <div class="panel-header">
+      <h2 class="panel-title">☁️ Cloud Region Impact</h2>
+      <span class="cloud-sub">Infrastructure risk correlation</span>
+    </div>
+    <div class="cloud-grid" id="cloud-grid">
+      <div class="loading-cell">Calculating cloud impact…</div>
+    </div>
+  </section>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,253 @@
+"""
+Risk Calculator — core scoring engine.
+
+Formula:
+    score = severity × credibility × recency_decay × frequency_boost × mea_boost
+    
+Risk Levels:
+    R0: 0.0 – 1.0  (Minimal)
+    R1: 1.0 – 2.0  (Low)
+    R2: 2.0 – 3.0  (Moderate)
+    R3: 3.0 – 4.0  (Elevated)
+    R4: 4.0 – 5.0  (High — alerts triggered)
+    R5: > 5.0       (Critical — maximum alert)
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from typing import Sequence
+
+from sqlmodel import Session, select
+
+from riskometer.config import settings
+from riskometer.engine.region_grid import REGION_MAP, get_region_for_coords
+from riskometer.models.alert import Alert
+from riskometer.models.event import RawEvent
+from riskometer.models.region import RegionRisk
+
+logger = logging.getLogger(__name__)
+
+# CAMEO event-type → base severity score
+SEVERITY_MAP: dict[str, float] = {
+    # Armed conflict — maximum severity (MEA-relevant)
+    "AIRSTRIKE": 5.0,
+    "MISSILE_STRIKE": 5.0,
+    "WAR": 5.0,
+    "MILITARY_OPERATION": 4.5,
+    "DRONE_ATTACK": 4.0,
+    "IED_EXPLOSION": 4.0,
+    "EXPLOSION": 4.0,
+    "NAVAL_ATTACK": 4.0,
+    "OIL_INFRASTRUCTURE_ATTACK": 4.0,
+    "EARTHQUAKE_MAJOR": 5.0,    # M≥6
+    "EARTHQUAKE_MODERATE": 4.0,  # M5-6
+    "EARTHQUAKE_MINOR": 3.0,     # M4-5
+    "EARTHQUAKE_SMALL": 2.0,     # M3-4
+    "FIRE_LARGE": 4.0,
+    "FIRE_MODERATE": 3.0,
+    "CYBERATTACK": 3.0,
+    "SANCTIONS": 2.5,
+    "BLOCKADE": 3.5,
+    "HUMANITARIAN_CRISIS": 3.0,
+    "PROTEST": 2.0,
+    "POLITICAL_TENSION": 1.0,
+    "CEASEFIRE": 1.5,            # Low but noteworthy
+    "UNKNOWN": 1.0,
+}
+
+# MEA country codes for boost
+MEA_COUNTRY_CODES = {
+    "IQ", "SA", "IR", "YE", "SY", "LB", "PS", "IL", "AE", "OM",
+    "BH", "QA", "JO", "KW", "TR", "EG", "LY", "TN", "SD", "ET",
+    "PK", "AF",
+}
+
+# ── Keyword → event_type mapping (for NLP-free classification) ─────────────
+KEYWORD_EVENT_MAP: list[tuple[list[str], str]] = [
+    (["airstrike", "air strike", "bombing", "bomb", "bombed"], "AIRSTRIKE"),
+    (["missile", "rocket fire", "ballistic", "scud"], "MISSILE_STRIKE"),
+    (["drone", "uav", "unmanned"], "DRONE_ATTACK"),
+    (["ied", "roadside bomb", "improvised explosive"], "IED_EXPLOSION"),
+    (["explosion", "blast", "explode", "exploded"], "EXPLOSION"),
+    (["naval", "warship", "frigate", "destroyer", "sea mine", "ship attack"], "NAVAL_ATTACK"),
+    (["oil", "aramco", "refinery", "pipeline", "oilfield"], "OIL_INFRASTRUCTURE_ATTACK"),
+    (["cyber", "hack", "ransomware", "ddos"], "CYBERATTACK"),
+    (["blockade", "siege", "surrounded"], "BLOCKADE"),
+    (["ceasefire", "truce", "peace deal"], "CEASEFIRE"),
+    (["protest", "demonstrat", "riot", "unrest"], "PROTEST"),
+    (["sanction", "embargo", "penalty"], "SANCTIONS"),
+    (["humanitarian", "famine", "starvation", "refugee", "displaced"], "HUMANITARIAN_CRISIS"),
+    (["war ", "warfare", "conflict", "fighting", "offensive"], "WAR"),
+    (["tension", "diplomatic", "denounce", "condemn"], "POLITICAL_TENSION"),
+]
+
+
+def classify_event_type(text: str) -> str:
+    """Keyword-based event type classifier — O(keywords) — no ML needed."""
+    text_lower = text.lower()
+    for keywords, event_type in KEYWORD_EVENT_MAP:
+        if any(kw in text_lower for kw in keywords):
+            return event_type
+    return "UNKNOWN"
+
+
+def _recency_decay(event_at: datetime, half_life_hours: float) -> float:
+    """Exponential decay: 1.0 at t=0, 0.5 at t=half_life_hours."""
+    now = datetime.now(timezone.utc)
+    if event_at.tzinfo is None:
+        event_at = event_at.replace(tzinfo=timezone.utc)
+    age_hours = (now - event_at).total_seconds() / 3600
+    return math.exp(-math.log(2) * age_hours / half_life_hours)
+
+
+def _frequency_boost(count: int) -> float:
+    """Logarithmic boost: count=1→1.0, count=10→3.3, count=100→5.6."""
+    return math.log(1 + count)
+
+
+def score_to_risk_level(score: float) -> str:
+    s = settings
+    if score >= s.r5_threshold:
+        return "R5"
+    elif score >= s.r4_threshold:
+        return "R4"
+    elif score >= s.r3_threshold:
+        return "R3"
+    elif score >= s.r2_threshold:
+        return "R2"
+    elif score >= s.r1_threshold:
+        return "R1"
+    else:
+        return "R0"
+
+
+def recalculate_all_regions(session: Session) -> None:
+    """
+    Main risk recalculation job.
+    Reads all events from the last 48h, scores each region, writes RegionRisk rows.
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
+    stmt = select(RawEvent).where(RawEvent.ingested_at >= cutoff)
+    events: Sequence[RawEvent] = session.exec(stmt).all()
+
+    # Group events by region
+    region_events: dict[str, list[RawEvent]] = defaultdict(list)
+    for ev in events:
+        if ev.region_id:
+            region_events[ev.region_id].append(ev)
+
+    # Also ensure all known REGION_MAP entries exist (even if no events)
+    for rid in REGION_MAP:
+        if rid not in region_events:
+            region_events[rid] = []
+
+    for region_id, region_evs in region_events.items():
+        region_def = REGION_MAP.get(region_id)
+        if not region_def:
+            continue
+
+        # Compute weighted risk score
+        total_score = 0.0
+        event_types: list[str] = []
+
+        for ev in region_evs:
+            sev = SEVERITY_MAP.get(ev.event_type, 1.0)
+            decay = _recency_decay(
+                ev.event_at or ev.ingested_at,
+                settings.recency_decay_half_life_hours,
+            )
+            base = sev * ev.credibility * decay
+            # MEA boost
+            if region_def.is_mea:
+                base *= settings.mea_boost_factor
+            total_score += base
+            event_types.append(ev.event_type)
+
+        # Apply frequency boost on top
+        count = len(region_evs)
+        if count > 0:
+            total_score *= _frequency_boost(count) / math.log(1 + 1)  # normalise
+
+        risk_level = score_to_risk_level(total_score)
+        dominant = max(set(event_types), key=event_types.count) if event_types else ""
+
+        # Calculate trend (compare to 6h ago if possible)
+        # Simple: check if score is higher than average of last period
+        trend = "stable"
+        recent_cut = datetime.now(timezone.utc) - timedelta(hours=6)
+        recent_evs = [e for e in region_evs if (e.event_at or e.ingested_at) >= recent_cut.replace(tzinfo=None) or (e.event_at or e.ingested_at).replace(tzinfo=timezone.utc) >= recent_cut]
+        if len(recent_evs) > len(region_evs) / 2 and count > 0:
+            trend = "escalating"
+        elif len(recent_evs) < len(region_evs) / 4 and count > 0:
+            trend = "de-escalating"
+
+        # Upsert RegionRisk
+        existing = session.get(RegionRisk, region_id)
+        if existing:
+            existing.risk_score = round(total_score, 3)
+            existing.risk_level = risk_level
+            existing.event_count_24h = count
+            existing.dominant_event_type = dominant
+            existing.trend = trend
+            existing.cloud_regions = json.dumps(region_def.cloud_regions)
+            existing.last_updated = datetime.utcnow()
+            existing.is_mea = region_def.is_mea
+            session.add(existing)
+        else:
+            rr = RegionRisk(
+                region_id=region_id,
+                name=region_def.name,
+                lat=region_def.lat,
+                lon=region_def.lon,
+                risk_score=round(total_score, 3),
+                risk_level=risk_level,
+                event_count_24h=count,
+                dominant_event_type=dominant,
+                cloud_regions=json.dumps(region_def.cloud_regions),
+                trend=trend,
+                is_mea=region_def.is_mea,
+            )
+            session.add(rr)
+
+        # Create alert if R4/R5
+        if risk_level in ("R4", "R5"):
+            _maybe_create_alert(session, region_id, region_def.name, risk_level, total_score, event_types)
+
+    session.commit()
+    logger.info(f"Risk recalculation complete — {len(region_events)} regions updated")
+
+
+def _maybe_create_alert(
+    session: Session,
+    region_id: str,
+    region_name: str,
+    risk_level: str,
+    score: float,
+    event_types: list[str],
+) -> None:
+    """Create alert only if none created in last 2 hours for same region/level."""
+    cooloff = datetime.utcnow() - timedelta(hours=2)
+    existing = session.exec(
+        select(Alert)
+        .where(Alert.region_id == region_id)
+        .where(Alert.risk_level == risk_level)
+        .where(Alert.triggered_at >= cooloff)
+    ).first()
+    if existing:
+        return
+
+    et_set = list(set(event_types))[:5]
+    alert = Alert(
+        region_id=region_id,
+        region_name=region_name,
+        risk_level=risk_level,
+        risk_score=round(score, 2),
+        message=f"⚠️  {region_name} has reached {risk_level} (score: {score:.2f}). Events: {', '.join(et_set)}",
+        event_types=json.dumps(et_set),
+    )
+    session.add(alert)
+    logger.warning(f"ALERT: {alert.message}")

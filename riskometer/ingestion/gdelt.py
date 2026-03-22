@@ -1,0 +1,176 @@
+"""
+GDELT 2.0 Ingestor — highest signal-to-effort ratio source.
+Fetches last-update CSV from GDELT, parses CAMEO events with geo coordinates.
+GDELT API: http://data.gdeltproject.org/gdeltv2/lastupdate.txt
+No API key required.
+"""
+from __future__ import annotations
+
+import io
+import json
+import logging
+from datetime import datetime, timezone
+
+import httpx
+
+from riskometer.engine.risk_calculator import classify_event_type
+from riskometer.ingestion.base import BaseIngestor
+from riskometer.models.event import RawEvent
+
+logger = logging.getLogger(__name__)
+
+# CAMEO event root codes that are conflict-relevant → mapped to event types
+CAMEO_CONFLICT_ROOTS = {
+    "19": "WAR",
+    "18": "AIRSTRIKE",
+    "17": "MILITARY_OPERATION",
+    "20": "EXPLOSION",
+    "15": "PROTEST",
+    "14": "PROTEST",
+    "13": "CYBERATTACK",
+    "11": "POLITICAL_TENSION",
+    "12": "POLITICAL_TENSION",
+}
+
+# High-priority CAMEO 3-digit codes for MEA conflict
+CAMEO_HIGH_PRIORITY = {
+    "190", "191", "192", "193", "194", "195", "196",  # Fight
+    "180", "181", "182", "183", "185",                  # Assault
+    "201", "202", "203", "204",                         # Mass violence
+    "171", "172", "173",                                # Coerce
+    "160", "161", "163",                                # Reduce relations
+}
+
+GDELT_LASTUPDATE_URL = "http://data.gdeltproject.org/gdeltv2/lastupdate.txt"
+
+
+def _goldstein_to_severity(goldstein: float, cameo_root: str) -> float:
+    """Map GoldsteinScale (-10 to +10) and CAMEO root to severity 1–5."""
+    # Negative Goldstein = destabilising event → higher severity
+    normalized = (-goldstein + 10) / 20  # 0–1, higher=worse
+    base_severity = 1.0 + normalized * 4.0  # 1–5
+
+    # Boost for known conflict CAMEO roots
+    if cameo_root in CAMEO_CONFLICT_ROOTS:
+        boost = {"19": 1.0, "18": 0.8, "17": 0.5, "20": 0.8}.get(cameo_root, 0.0)
+        base_severity = min(5.0, base_severity + boost)
+
+    return round(base_severity, 2)
+
+
+class GdeltIngestor(BaseIngestor):
+    source_name = "gdelt"
+    credibility = 1.0  # GDELT aggregates multiple credible sources
+
+    async def fetch(self) -> list[RawEvent]:
+        events: list[RawEvent] = []
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                # Step 1: Get the last update manifest
+                resp = await client.get(GDELT_LASTUPDATE_URL)
+                resp.raise_for_status()
+                # Manifest has 3 lines: export, mentions, gkg CSVs
+                lines = resp.text.strip().split("\n")
+                csv_url = None
+                for line in lines:
+                    parts = line.strip().split(" ")
+                    if len(parts) >= 3 and "export" in parts[2]:
+                        csv_url = parts[2]
+                        break
+
+                if not csv_url:
+                    logger.warning("GDELT: No export CSV URL found in lastupdate.txt")
+                    return events
+
+                # Step 2: Download the gzipped CSV
+                csv_resp = await client.get(csv_url)
+                csv_resp.raise_for_status()
+
+                # Step 3: Parse CSV (tab-separated, zipped)
+                import zipfile
+                with zipfile.ZipFile(io.BytesIO(csv_resp.content)) as zf:
+                    names = zf.namelist()
+                    if not names:
+                        return events
+                    with zf.open(names[0]) as f:
+                        lines_csv = f.read().decode("utf-8", errors="replace").split("\n")
+
+                for line in lines_csv[:500]:  # Cap at 500 events per cycle
+                    parts = line.strip().split("\t")
+                    if len(parts) < 60:
+                        continue
+                    try:
+                        event_code = parts[26] if parts[26] else ""
+                        cameo_root = event_code[:2] if len(event_code) >= 2 else ""
+                        goldstein_raw = parts[30]
+                        goldstein = float(goldstein_raw) if goldstein_raw else 0.0
+                        num_mentions = int(parts[31]) if parts[31].isdigit() else 1
+                        num_sources = int(parts[32]) if parts[32].isdigit() else 1
+                        avg_tone_raw = parts[34]
+                        avg_tone = float(avg_tone_raw) if avg_tone_raw else 0.0
+
+                        # Geo fields: ActionGeo lat/lon
+                        lat_str = parts[53]
+                        lon_str = parts[54]
+                        if not lat_str or not lon_str:
+                            continue
+                        lat = float(lat_str)
+                        lon = float(lon_str)
+                        if lat == 0.0 and lon == 0.0:
+                            continue
+
+                        # Date: YYYYMMDDHHMMSS
+                        date_str = parts[1] if len(parts[1]) >= 8 else ""
+                        event_at = None
+                        if len(date_str) >= 8:
+                            try:
+                                event_at = datetime.strptime(date_str[:14], "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+                            except ValueError:
+                                event_at = datetime.strptime(date_str[:8], "%Y%m%d").replace(tzinfo=timezone.utc)
+
+                        severity = _goldstein_to_severity(goldstein, cameo_root)
+                        # Boost for mentions
+                        credibility_adj = min(1.0, self.credibility * (0.7 + 0.3 * min(num_sources, 10) / 10))
+
+                        actor1_country = parts[7] if len(parts) > 7 else ""
+                        actor2_country = parts[17] if len(parts) > 17 else ""
+                        geo_country = parts[51] if len(parts) > 51 else ""
+                        title = f"GDELT CAMEO:{event_code} | {actor1_country}→{actor2_country} | Tone:{avg_tone:.1f}"
+
+                        raw = {
+                            "event_code": event_code,
+                            "goldstein": goldstein,
+                            "num_mentions": num_mentions,
+                            "num_sources": num_sources,
+                            "avg_tone": avg_tone,
+                            "actor1_country": actor1_country,
+                            "actor2_country": actor2_country,
+                            "geo_country": geo_country,
+                        }
+
+                        event_type = CAMEO_CONFLICT_ROOTS.get(cameo_root, classify_event_type(title))
+
+                        ev = RawEvent(
+                            source=self.source_name,
+                            event_type=event_type,
+                            severity=severity,
+                            credibility=credibility_adj,
+                            lat=lat,
+                            lon=lon,
+                            title=title,
+                            description=f"GDELT CAMEO event. Mentions:{num_mentions}, Sources:{num_sources}",
+                            raw_data=json.dumps(raw),
+                            event_at=event_at,
+                        )
+                        ev = self.prepare_event(ev)
+                        events.append(ev)
+
+                    except (ValueError, IndexError) as e:
+                        logger.debug(f"GDELT: Skipping malformed row: {e}")
+                        continue
+
+        except Exception as e:
+            logger.error(f"GDELT ingest failed: {e}")
+
+        logger.info(f"GDELT: Fetched {len(events)} events")
+        return events
