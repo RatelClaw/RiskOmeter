@@ -15,8 +15,8 @@
   --r1: #84cc16;
   --r2: #eab308;
   --r3: #f97316;
-  --r4: #ef4444;
-  --r5: #7c3aed;
+  --r4: #f87171;
+  --r5: #991b1b;
   --mea-accent: #f59e0b;
   --font: 'Inter', system-ui, sans-serif;
   --mono: 'JetBrains Mono', monospace;
@@ -60,6 +60,7 @@ body {
   font-size: 1.5rem;
   background: linear-gradient(135deg, #3b82f6, #8b5cf6);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 .brand-name {
@@ -67,6 +68,7 @@ body {
   font-weight: 800;
   background: linear-gradient(90deg, #60a5fa, #a78bfa);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 .brand-sub { display: block; font-size: 0.7rem; color: var(--text-muted); font-weight: 400; }
@@ -461,11 +463,11 @@ body {
 .badge-r1 { background:rgba(132,204,22,0.15); color:#84cc16; }
 .badge-r2 { background:rgba(234,179,8,0.15); color:#eab308; }
 .badge-r3 { background:rgba(249,115,22,0.15); color:#f97316; }
-.badge-r4 { background:rgba(239,68,68,0.15); color:#ef4444; }
-.badge-r5 { background:rgba(124,58,237,0.2); color:#a78bfa; animation:pulse-r5 2s infinite; }
+.badge-r4 { background:rgba(248,113,113,0.15); color:#f87171; }
+.badge-r5 { background:rgba(153,27,27,0.2); color:#fca5a5; animation:pulse-r5 2s infinite; }
 @keyframes pulse-r5 {
-  0%,100% { box-shadow: 0 0 0 0 rgba(124,58,237,0.4); }
-  50% { box-shadow: 0 0 0 5px rgba(124,58,237,0); }
+  0%,100% { box-shadow: 0 0 0 0 rgba(153,27,27,0.4); }
+  50% { box-shadow: 0 0 0 5px rgba(153,27,27,0); }
 }
 
 /* Severity sev colors */

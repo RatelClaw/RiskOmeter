@@ -12,7 +12,7 @@ let feedFilter = 'all';
 // ── Color helpers ─────────────────────────────────────────────────────────
 const RISK_COLORS = {
   R0: '#22c55e', R1: '#84cc16', R2: '#eab308',
-  R3: '#f97316', R4: '#ef4444', R5: '#7c3aed'
+  R3: '#f97316', R4: '#f87171', R5: '#991b1b'
 };
 const RISK_RADIUS = { R0: 10, R1: 12, R2: 14, R3: 16, R4: 20, R5: 24 };
 

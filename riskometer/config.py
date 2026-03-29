@@ -28,13 +28,13 @@ class Settings(BaseSettings):
     # Risk thresholds
     recency_decay_half_life_hours: float = 6.0
     r1_threshold: float = 1.0
-    r2_threshold: float = 2.0
-    r3_threshold: float = 3.0
-    r4_threshold: float = 4.0
-    r5_threshold: float = 5.0
+    r2_threshold: float = 5.0
+    r3_threshold: float = 15.0
+    r4_threshold: float = 50.0
+    r5_threshold: float = 150.0
 
     # MEA boost
-    mea_boost_factor: float = 1.5
+    mea_boost_factor: float = 8.0
 
     # Server
     api_host: str = "0.0.0.0"
