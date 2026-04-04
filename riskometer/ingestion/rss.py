@@ -1,22 +1,23 @@
 """
-RSS News Feed Ingestor — BBC, Reuters, Al Jazeera, AP, Middle East Eye.
+RSS News Feed Ingestor — BBC, Reuters, Al Jazeera, AP, Guardian, Yahoo, Google News and more.
 Uses feedparser (no API key needed).
 Priority focus on Middle East conflict keywords.
+Articles older than NEWS_EXPIRY_DAYS (.env) are skipped.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
-import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Optional
 
 import feedparser  # type: ignore
 import httpx
 
-from riskometer.engine.risk_calculator import classify_event_type
+from riskometer.config import settings
+from riskometer.engine.risk_calculator import classify_event_type, SEVERITY_MAP
 from riskometer.ingestion.base import BaseIngestor
 from riskometer.models.event import RawEvent
 
@@ -24,20 +25,11 @@ logger = logging.getLogger(__name__)
 
 # RSS feeds and their credibility weights
 RSS_SOURCES = [
+    # ── Tier 1: High-credibility wire/broadsheet ────────────────────────────
     {
         "name": "rss_reuters",
         "url": "https://feeds.reuters.com/reuters/worldNews",
         "credibility": 1.0,
-    },
-    {
-        "name": "rss_bbc",
-        "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
-        "credibility": 0.9,
-    },
-    {
-        "name": "rss_aljazeera",
-        "url": "https://www.aljazeera.com/xml/rss/all.xml",
-        "credibility": 0.9,
     },
     {
         "name": "rss_ap",
@@ -45,9 +37,45 @@ RSS_SOURCES = [
         "credibility": 1.0,
     },
     {
+        "name": "rss_bbc_world",
+        "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+        "credibility": 0.9,
+    },
+    {
+        "name": "rss_bbc_middle_east",
+        "url": "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml",
+        "credibility": 0.95,  # Higher weight — directly MEA-relevant
+    },
+    {
+        "name": "rss_aljazeera",
+        "url": "https://www.aljazeera.com/xml/rss/all.xml",
+        "credibility": 0.9,
+    },
+    {
         "name": "rss_guardian_world",
         "url": "https://www.theguardian.com/world/rss",
         "credibility": 0.85,
+    },
+    # ── Tier 2: Broad aggregators ────────────────────────────────────────────
+    {
+        "name": "rss_yahoo_finance",
+        "url": "https://finance.yahoo.com/news/rssindex",
+        "credibility": 0.75,  # Finance desk — picks up sanctions, oil, conflict
+    },
+    {
+        "name": "rss_google_war",
+        "url": "https://news.google.com/rss/search?q=war+conflict+military&hl=en-US&gl=US&ceid=US:en",
+        "credibility": 0.7,  # Aggregator — lower credibility
+    },
+    {
+        "name": "rss_google_mea",
+        "url": "https://news.google.com/rss/search?q=Middle+East+conflict+attack&hl=en-US&gl=US&ceid=US:en",
+        "credibility": 0.75,
+    },
+    {
+        "name": "rss_google_iran",
+        "url": "https://news.google.com/rss/search?q=Iran+sanctions+military&hl=en-US&gl=US&ceid=US:en",
+        "credibility": 0.7,
     },
 ]
 
@@ -79,7 +107,7 @@ MEA_CITY_COORDS: dict[str, tuple[float, float]] = {
     "idlib": (35.93, 36.63),
     "deir ez-zor": (35.33, 40.14),
     "beirut": (33.89, 35.50),
-    "tripoli": (34.44, 35.85),  # Lebanon Tripoli
+    "tripoli": (34.44, 35.85),
     "sidon": (33.56, 35.37),
     "southern lebanon": (33.25, 35.50),
     "gaza": (31.51, 34.47),
@@ -159,6 +187,10 @@ class RssIngestor(BaseIngestor):
         events: list[RawEvent] = []
         seen_hashes: set[str] = set()
 
+        # Freshness cutoff — drop articles older than NEWS_EXPIRY_DAYS
+        expiry_cutoff = datetime.now(timezone.utc) - timedelta(days=settings.news_expiry_days)
+        stale_count = 0
+
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
             for source in RSS_SOURCES:
                 try:
@@ -170,29 +202,33 @@ class RssIngestor(BaseIngestor):
                     feed = feedparser.parse(resp.text)
                     source_cred = source["credibility"]
 
-                    for entry in feed.entries[:30]:  # Last 30 per feed
+                    for entry in feed.entries[:40]:  # Up to 40 per feed
                         title = getattr(entry, "title", "")
                         summary = getattr(entry, "summary", "")
                         link = getattr(entry, "link", "")
                         full_text = f"{title} {summary}"
 
-                        # Dedup
+                        # ── Freshness filter ──────────────────────────────
+                        event_at = _entry_to_datetime(entry)
+                        if event_at and event_at < expiry_cutoff:
+                            stale_count += 1
+                            continue  # Skip old news
+
+                        # ── Dedup ─────────────────────────────────────────
                         h = hashlib.md5(full_text[:200].encode()).hexdigest()
                         if h in seen_hashes:
                             continue
                         seen_hashes.add(h)
 
                         event_type = classify_event_type(full_text)
-                        # Only emit events that have some risk type (skip pure politics)
+                        # Only emit events that have some risk signal
                         if event_type == "UNKNOWN":
                             continue
 
-                        # Attempt geo-coding
+                        # ── Geo-coding ────────────────────────────────────
                         coords = _extract_coords_from_text(full_text)
                         lat = coords[0] if coords else None
                         lon = coords[1] if coords else None
-
-                        event_at = _entry_to_datetime(entry)
 
                         raw = {
                             "source_name": source["name"],
@@ -200,7 +236,6 @@ class RssIngestor(BaseIngestor):
                             "entry_title": title,
                         }
 
-                        from riskometer.engine.risk_calculator import SEVERITY_MAP
                         severity = SEVERITY_MAP.get(event_type, 1.0)
 
                         ev = RawEvent(
@@ -223,5 +258,8 @@ class RssIngestor(BaseIngestor):
                     logger.warning(f"RSS {source['name']}: fetch failed — {e}")
                     continue
 
-        logger.info(f"RSS: Fetched {len(events)} news events")
+        logger.info(
+            f"RSS: Fetched {len(events)} news events "
+            f"({stale_count} stale articles skipped, cutoff={settings.news_expiry_days}d)"
+        )
         return events

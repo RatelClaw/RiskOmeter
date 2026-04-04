@@ -15,3 +15,6 @@ ENV/
 
 # OS generated files
 .DS_Store
+
+# GCP credentials (never commit)
+gcp-sa.json

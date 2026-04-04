@@ -73,6 +73,6 @@ def _risk_color(level: str) -> str:
         "R1": "#84cc16",  # lime
         "R2": "#eab308",  # yellow
         "R3": "#f97316",  # orange
-        "R4": "#ef4444",  # red
-        "R5": "#7c3aed",  # purple-critical
+        "R4": "#f87171",  # light red
+        "R5": "#991b1b",  # dark red (critical)
     }.get(level, "#6b7280")

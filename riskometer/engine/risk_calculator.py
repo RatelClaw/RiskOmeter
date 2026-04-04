@@ -188,6 +188,7 @@ def recalculate_all_regions(session: Session) -> None:
         # Upsert RegionRisk
         existing = session.get(RegionRisk, region_id)
         if existing:
+            old_level = existing.risk_level
             existing.risk_score = round(total_score, 3)
             existing.risk_level = risk_level
             existing.event_count_24h = count
@@ -197,6 +198,19 @@ def recalculate_all_regions(session: Session) -> None:
             existing.last_updated = datetime.utcnow()
             existing.is_mea = region_def.is_mea
             session.add(existing)
+
+            # Trigger Pub/Sub notification on level change
+            if old_level != risk_level and settings.gcp_pubsub_enabled:
+                from riskometer.notifications.pubsub import publish_risk_change
+                publish_risk_change(
+                    region_id=region_id,
+                    region_name=region_def.name,
+                    cloud_regions=region_def.cloud_regions,
+                    previous_risk_level=old_level,
+                    current_risk_level=risk_level,
+                    project_id=settings.gcp_project_id,
+                    topic_id=settings.gcp_topic_id
+                )
         else:
             rr = RegionRisk(
                 region_id=region_id,
@@ -212,6 +226,8 @@ def recalculate_all_regions(session: Session) -> None:
                 is_mea=region_def.is_mea,
             )
             session.add(rr)
+            # For new regions, we don't necessarily have a "change" from a previous R level in DB,
+            # but if it's not R0, we might want to notify. For now sticking to change-only as per instructions.
 
         # Create alert if R4/R5
         if risk_level in ("R4", "R5"):

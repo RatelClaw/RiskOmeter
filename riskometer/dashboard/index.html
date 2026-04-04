@@ -35,6 +35,9 @@
       </div>
     </div>
     <div class="nav-controls">
+      <button class="btn-refresh btn-secondary" id="btn-override" onclick="showOverrideModal()">
+        <span class="refresh-icon">⚡</span> Override
+      </button>
       <button class="btn-refresh" id="btn-refresh" onclick="triggerIngest()">
         <span class="refresh-icon">↻</span> Refresh Now
       </button>
@@ -124,6 +127,43 @@
       <div class="loading-cell">Calculating cloud impact…</div>
     </div>
   </section>
+
+  <!-- Manual Override Modal -->
+  <div class="modal-overlay" id="override-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 class="modal-title">⚡ Manual Risk Override</h3>
+        <button class="btn-close" onclick="closeOverrideModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>Select Region</label>
+          <select id="override-region-select" class="form-input">
+            <option value="">Loading regions...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Target Risk Level</label>
+          <div class="risk-selector">
+            <button class="risk-opt r0" onclick="selectRisk('R0', this)">R0</button>
+            <button class="risk-opt r1" onclick="selectRisk('R1', this)">R1</button>
+            <button class="risk-opt r2" onclick="selectRisk('R2', this)">R2</button>
+            <button class="risk-opt r3" onclick="selectRisk('R3', this)">R3</button>
+            <button class="risk-opt r4" onclick="selectRisk('R4', this)">R4</button>
+            <button class="risk-opt r5" onclick="selectRisk('R5', this)">R5</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Reason / Note</label>
+          <textarea id="override-note" class="form-input" rows="3" placeholder="e.g. Simulating regional escalation for testing..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-cancel" onclick="closeOverrideModal()">Cancel</button>
+        <button class="btn-submit" id="btn-submit-override" onclick="submitOverride()">Apply Override</button>
+      </div>
+    </div>
+  </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="/static/app.js"></script>

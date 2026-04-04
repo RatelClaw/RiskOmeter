@@ -282,6 +282,76 @@ async function triggerIngest() {
   }
 }
 
+// ── Manual Override ───────────────────────────────────────────────────────
+let selectedRiskLevel = null;
+
+function showOverrideModal(preselectId = null) {
+  const modal = document.getElementById('override-modal');
+  const select = document.getElementById('override-region-select');
+  
+  // Populate dropdown
+  select.innerHTML = '<option value="">— Select a Region —</option>' + 
+    allRegions
+      .sort((a, b) => a.properties.name.localeCompare(b.properties.name))
+      .map(f => `<option value="${f.properties.region_id}" ${preselectId === f.properties.region_id ? 'selected' : ''}>
+        ${f.properties.name} (${f.properties.region_id})
+      </option>`).join('');
+
+  modal.classList.add('active');
+  selectedRiskLevel = null;
+  document.querySelectorAll('.risk-opt').forEach(b => b.classList.remove('active'));
+  document.getElementById('override-note').value = '';
+}
+
+function closeOverrideModal() {
+  document.getElementById('override-modal').classList.remove('active');
+}
+
+function selectRisk(level, btn) {
+  selectedRiskLevel = level;
+  document.querySelectorAll('.risk-opt').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+async function submitOverride() {
+  const regionId = document.getElementById('override-region-select').value;
+  const note = document.getElementById('override-note').value;
+  const btn = document.getElementById('btn-submit-override');
+
+  if (!regionId || !selectedRiskLevel) {
+    alert('Please select both a region and a risk level.');
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Applying...';
+
+  try {
+    const res = await fetch(`${API}/api/override/risk`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        region_id: regionId,
+        risk_level: selectedRiskLevel,
+        note: note || 'Manual override via UI'
+      })
+    });
+
+    if (res.ok) {
+      closeOverrideModal();
+      await refreshAll();
+    } else {
+      const err = await res.json();
+      alert(`Error: ${err.detail || 'Failed to apply override'}`);
+    }
+  } catch (e) {
+    alert('Network error. Check console.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Apply Override';
+  }
+}
+
 // ── Main Data Refresh ─────────────────────────────────────────────────────
 async function refreshAll() {
   try {
@@ -328,4 +398,10 @@ document.addEventListener('DOMContentLoaded', () => {
   setInterval(refreshAll, 60_000);
   // Check alerts more frequently
   setInterval(checkAlerts, 30_000);
+
+  // Close modal on outside click
+  window.onclick = (e) => {
+    const modal = document.getElementById('override-modal');
+    if (e.target === modal) closeOverrideModal();
+  };
 });

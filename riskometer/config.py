@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     rss_interval_minutes: int = 20
     cleanup_interval_hours: int = 6
 
+    # News freshness — articles older than this are skipped during RSS ingest
+    news_expiry_days: int = 3
+
     # Risk thresholds
     recency_decay_half_life_hours: float = 6.0
     r1_threshold: float = 1.0
@@ -40,6 +43,16 @@ class Settings(BaseSettings):
     api_host: str = "0.0.0.0"
     api_port: int = 8080
     log_level: str = "INFO"
+
+    # Risk override — enable the manual risk override API endpoint (for testing)
+    risk_override_enabled: bool = True
+
+    # GCP Pub/Sub integration
+    gcp_pubsub_enabled: bool = False        # Set true when credentials are configured
+    gcp_project_id: str = "geoshield-demo"
+    gcp_topic_id: str = "geo-shiled-tp"    # topic name as provided
+    gcp_sa_json: str = ""                  # Full SA JSON as string (for cloud envs)
+    google_application_credentials: str = ""  # Path to SA JSON file (for local dev)
 
 
 # Singleton
