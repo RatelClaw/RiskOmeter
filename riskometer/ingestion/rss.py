@@ -311,10 +311,14 @@ class RssIngestor(BaseIngestor):
                             noise_count += 1
                             continue
 
-                        # ── Signal must appear in TITLE (not just summary) ─
+                        # ── Signal check — title first, then full_text for trusted sources ─
                         title_event_type = classify_event_type(title)
                         if title_event_type == "UNKNOWN":
-                            continue
+                            # High-credibility sources: allow full_text fallback
+                            if source_cred >= 0.88:
+                                title_event_type = classify_event_type(full_text)
+                            if title_event_type == "UNKNOWN":
+                                continue
 
                         # ── Dedup ──────────────────────────────────────────
                         h = hashlib.md5(title[:200].encode()).hexdigest()

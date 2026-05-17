@@ -453,6 +453,12 @@ body {
 .popup-content .pk { color: var(--text-muted); }
 .popup-content .pv { font-weight: 600; }
 
+.popup-drivers { margin-top: 0.6rem; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 0.5rem; }
+.drivers-label { font-size: 0.68rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.35rem; }
+.driver-item { display: flex; justify-content: space-between; align-items: center; padding: 0.18rem 0; font-size: 0.75rem; }
+.driver-type { color: var(--text-primary); font-weight: 600; }
+.driver-meta { color: var(--text-muted); font-size: 0.68rem; }
+
 /* Scrollbar */
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }

@@ -71,7 +71,8 @@ function updateMap(regions) {
       });
     }
 
-    circle.bindPopup(buildPopup(props), { maxWidth: 300 });
+    circle.bindPopup(buildPopup(props), { maxWidth: 320 });
+    circle.on('popupopen', () => loadTopEvents(props.region_id));
     circle.addTo(map);
     markerLayer[props.region_id] = circle;
   });
@@ -99,7 +100,28 @@ function buildPopup(p) {
         <span class="pk">Updated</span>
         <span class="pv">${p.last_updated ? timeSince(p.last_updated) : '—'}</span>
       </div>
+      <div id="drivers-${p.region_id}" class="popup-drivers">
+        <span style="color:var(--text-muted);font-size:0.7rem">Loading drivers…</span>
+      </div>
     </div>`;
+}
+
+async function loadTopEvents(regionId) {
+  const container = document.getElementById(`drivers-${regionId}`);
+  if (!container) return;
+  try {
+    const res = await fetch(`${API}/api/regions/${regionId}/top-events?limit=5`);
+    if (!res.ok) { container.innerHTML = ''; return; }
+    const data = await res.json();
+    const items = data.events || [];
+    if (!items.length) { container.innerHTML = ''; return; }
+    container.innerHTML = `<div class="drivers-label">Top Risk Drivers</div>` +
+      items.map(ev => `
+        <div class="driver-item">
+          <span class="driver-type">${ev.event_type.replace(/_/g,' ')}</span>
+          <span class="driver-meta">sev ${ev.severity.toFixed(1)} · ${ev.source.replace('rss_','')}</span>
+        </div>`).join('');
+  } catch(e) { container.innerHTML = ''; }
 }
 
 // ── Risk Table ────────────────────────────────────────────────────────────

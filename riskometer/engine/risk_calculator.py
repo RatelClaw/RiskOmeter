@@ -66,23 +66,66 @@ MEA_COUNTRY_CODES = {
     "PK", "AF",
 }
 
-# ── Keyword → event_type mapping (for NLP-free classification) ─────────────
+# ── Keyword → event_type mapping ───────────────────────────────────────────
+# Ordered by specificity (most specific first).
 KEYWORD_EVENT_MAP: list[tuple[list[str], str]] = [
-    (["airstrike", "air strike", "bombing", "bomb", "bombed"], "AIRSTRIKE"),
-    (["missile", "rocket fire", "ballistic", "scud"], "MISSILE_STRIKE"),
-    (["drone", "uav", "unmanned"], "DRONE_ATTACK"),
-    (["ied", "roadside bomb", "improvised explosive"], "IED_EXPLOSION"),
-    (["explosion", "blast", "explode", "exploded"], "EXPLOSION"),
-    (["naval", "warship", "frigate", "destroyer", "sea mine", "ship attack"], "NAVAL_ATTACK"),
-    (["oil", "aramco", "refinery", "pipeline", "oilfield"], "OIL_INFRASTRUCTURE_ATTACK"),
-    (["cyber", "hack", "ransomware", "ddos"], "CYBERATTACK"),
-    (["blockade", "siege", "surrounded"], "BLOCKADE"),
-    (["ceasefire", "truce", "peace deal"], "CEASEFIRE"),
-    (["protest", "demonstrat", "riot", "unrest"], "PROTEST"),
-    (["sanction", "embargo", "penalty"], "SANCTIONS"),
-    (["humanitarian", "famine", "starvation", "refugee", "displaced"], "HUMANITARIAN_CRISIS"),
-    (["war ", "warfare", "conflict", "fighting", "offensive"], "WAR"),
-    (["tension", "diplomatic", "denounce", "condemn"], "POLITICAL_TENSION"),
+    # Airstrikes / bombardment
+    (["airstrike", "air strike", "air raid", "bombed", "bombing", "bomb blast",
+      "aerial attack", "airspace violation", "struck by", "strikes kill", "strike kills",
+      "hit by missile", "targeted strike", "precision strike"], "AIRSTRIKE"),
+    # Missiles / rockets
+    (["missile", "rocket fire", "ballistic", "scud", "projectile launched",
+      "rocket attack", "fired missiles", "intercept", "iron dome", "barrage"], "MISSILE_STRIKE"),
+    # Drones
+    (["drone attack", "drone strike", "uav", "unmanned aerial", "kamikaze drone",
+      "loitering munition", "drone swarm"], "DRONE_ATTACK"),
+    # IED / suicide bomb
+    (["ied", "roadside bomb", "improvised explosive", "suicide bomb", "car bomb",
+      "booby trap", "vest bomb", "truck bomb"], "IED_EXPLOSION"),
+    # General explosions / shelling
+    (["explosion", "blast kills", "exploded", "detonation", "shelling", "shelled",
+      "shell fire", "artillery fire", "mortar attack", "mortar fire", "bombardment",
+      "rocket barrage", "boom heard"], "EXPLOSION"),
+    # Naval
+    (["naval attack", "warship", "frigate", "destroyer", "sea mine", "ship attack",
+      "maritime strike", "tanker attack", "vessel seized", "port attack",
+      "red sea attack", "houthi ship"], "NAVAL_ATTACK"),
+    # Oil / energy infrastructure
+    (["aramco", "oil refinery", "pipeline attack", "oilfield attack",
+      "energy infrastructure", "oil facility", "gas plant attack"], "OIL_INFRASTRUCTURE_ATTACK"),
+    # Cyber
+    (["cyberattack", "cyber attack", "ransomware", "ddos attack", "malware",
+      "hacked infrastructure", "power grid hack", "critical system breach"], "CYBERATTACK"),
+    # Blockade / siege
+    (["blockade", "siege", "besieged", "surrounded", "encircled",
+      "cut off supply", "port blockade"], "BLOCKADE"),
+    # Ceasefire
+    (["ceasefire", "truce", "armistice", "peace deal", "halt in fighting",
+      "end of hostilities", "peace agreement"], "CEASEFIRE"),
+    # Protests / civil unrest
+    (["protest", "demonstrat", "riot", "uprising", "civil unrest",
+      "march against", "crowd clashes", "clashes with police"], "PROTEST"),
+    # Sanctions / economic measures
+    (["sanction", "embargo", "trade ban", "asset freeze", "economic penalty",
+      "export ban", "travel ban imposed"], "SANCTIONS"),
+    # Humanitarian
+    (["humanitarian crisis", "famine", "starvation", "mass displacement",
+      "refugee camp", "civilian casualt", "mass casualt", "mass grave"], "HUMANITARIAN_CRISIS"),
+    # Active war / military operations (broad — checked after specifics)
+    (["war ", "warfare", "ground offensive", "ground operation", "counteroffensive",
+      "troops invade", "forces enter", "military assault", "troops advance",
+      "battle for", "fighting in", "forces kill", "soldiers killed", "troops killed",
+      "military killed", "fighters killed", "attack kills", "strike kills",
+      "killed in fighting", "dead in clashes", "casualties in", "soldiers dead",
+      "troops enter", "invasion", "incursion", "conflict zone", "war zone"], "WAR"),
+    # Gunfire / ambush (lower severity than WAR)
+    (["gunfire", "shot dead", "shooting kills", "opened fire", "ambush kills",
+      "crossfire", "sniper", "executed by", "killed by gunmen"], "MILITARY_OPERATION"),
+    # Political tension / threats (catch-all for hostile signalling)
+    (["tension", "threatens", "ultimatum", "standoff", "denounce", "condemn attack",
+      "condemns killing", "warns of", "threatens retaliation", "military buildup",
+      "troops mobilize", "forces mobilise", "war alert", "emergency declared",
+      "state of emergency", "martial law", "curfew imposed"], "POLITICAL_TENSION"),
 ]
 
 
@@ -188,7 +231,8 @@ def recalculate_all_regions(session: Session) -> None:
             total_score *= freq_mult
 
         risk_level = score_to_risk_level(total_score)
-        dominant = max(set(event_types), key=event_types.count) if event_types else ""
+        non_unknown = [t for t in event_types if t != "UNKNOWN"]
+        dominant = max(set(non_unknown), key=non_unknown.count) if non_unknown else (event_types[0] if event_types else "")
 
         # Trend: compare recent 6h event density to full 48h window
         trend = "stable"

@@ -19,17 +19,23 @@ from riskometer.models.event import RawEvent
 
 logger = logging.getLogger(__name__)
 
-# CAMEO event root codes that are conflict-relevant → mapped to event types
+# CAMEO event root codes → event types (full taxonomy, roots 01-20)
+# Roots 01-09 are cooperative/verbal — only kept if Goldstein < 0
 CAMEO_CONFLICT_ROOTS = {
-    "19": "WAR",
-    "18": "AIRSTRIKE",
-    "17": "MILITARY_OPERATION",
-    "20": "EXPLOSION",
-    "15": "PROTEST",
-    "14": "PROTEST",
-    "13": "CYBERATTACK",
-    "11": "POLITICAL_TENSION",
-    "12": "POLITICAL_TENSION",
+    "20": "WAR",            # Use conventional mass violence (fight, bombings)
+    "19": "WAR",            # Fight
+    "18": "AIRSTRIKE",      # Assault (physical violence)
+    "17": "MILITARY_OPERATION",  # Coerce (besiege, threaten with force)
+    "16": "SANCTIONS",      # Reduce relations (sanctions, expel diplomats)
+    "15": "MILITARY_OPERATION",  # Exhibit military posture
+    "14": "PROTEST",        # Protest, demonstrate
+    "13": "POLITICAL_TENSION",  # Threaten (verbal threat)
+    "12": "POLITICAL_TENSION",  # Reject / deny
+    "11": "POLITICAL_TENSION",  # Disapprove / criticise
+    "10": "POLITICAL_TENSION",  # Demand / insist
+    "09": "POLITICAL_TENSION",  # Investigate / accuse
+    "08": "POLITICAL_TENSION",  # Yield / concede (negative tone → crisis sign)
+    # 01-07 are cooperative (verbal, diplomatic, economic aid) — excluded
 }
 
 # High-priority CAMEO 3-digit codes for MEA conflict
@@ -101,9 +107,15 @@ class GdeltIngestor(BaseIngestor):
                         continue
                     try:
                         event_code = parts[26] if parts[26] else ""
-                        cameo_root = event_code[:2] if len(event_code) >= 2 else ""
+                        # EventRootCode is at column 28 — 2-digit root, more reliable than slicing
+                        cameo_root = parts[28][:2] if len(parts) > 28 and parts[28] else (event_code[:2] if len(event_code) >= 2 else "")
                         goldstein_raw = parts[30]
                         goldstein = float(goldstein_raw) if goldstein_raw else 0.0
+
+                        # Skip cooperative/positive events — they are not risk signals
+                        if goldstein >= 0:
+                            continue
+
                         num_mentions = int(parts[31]) if parts[31].isdigit() else 1
                         num_sources = int(parts[32]) if parts[32].isdigit() else 1
                         avg_tone_raw = parts[34]
