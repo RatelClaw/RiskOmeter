@@ -101,11 +101,19 @@ class GdeltIngestor(BaseIngestor):
                     with zf.open(names[0]) as f:
                         lines_csv = f.read().decode("utf-8", errors="replace").split("\n")
 
-                for line in lines_csv[:500]:  # Cap at 500 events per cycle
+                seen_event_ids: set[str] = set()
+                for line in lines_csv[:2000]:  # Scan more rows, but filter hard below
+                    if len(events) >= 80:       # Hard cap: max 80 conflict events per cycle
+                        break
                     parts = line.strip().split("\t")
                     if len(parts) < 60:
                         continue
                     try:
+                        global_event_id = parts[0]
+                        if global_event_id in seen_event_ids:
+                            continue
+                        seen_event_ids.add(global_event_id)
+
                         event_code = parts[26] if parts[26] else ""
                         # EventRootCode is at column 28 — 2-digit root, more reliable than slicing
                         cameo_root = parts[28][:2] if len(parts) > 28 and parts[28] else (event_code[:2] if len(event_code) >= 2 else "")
@@ -118,6 +126,17 @@ class GdeltIngestor(BaseIngestor):
 
                         num_mentions = int(parts[31]) if parts[31].isdigit() else 1
                         num_sources = int(parts[32]) if parts[32].isdigit() else 1
+
+                        # Only high-priority conflict events (3-digit CAMEO code) OR very destabilising
+                        event_root3 = event_code[:3] if len(event_code) >= 3 else ""
+                        is_high_priority = event_root3 in CAMEO_HIGH_PRIORITY
+                        is_very_negative = goldstein < -5
+                        if not is_high_priority and not is_very_negative:
+                            continue
+
+                        # Require at least 2 mentions — single-source events are noisy
+                        if num_mentions < 2:
+                            continue
                         avg_tone_raw = parts[34]
                         avg_tone = float(avg_tone_raw) if avg_tone_raw else 0.0
 

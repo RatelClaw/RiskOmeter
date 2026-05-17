@@ -205,11 +205,9 @@ def recalculate_all_regions(session: Session) -> None:
             continue
 
         # Compute weighted risk score
-        # Formula: sum(severity × credibility × recency_decay) × mea_boost × freq_mult
-        # MEA boost is 2.0 (meaningful priority weight, not an inflation multiplier)
-        # Frequency multiplier is capped at 2.0 to prevent unbounded score growth
-        total_score = 0.0
-        event_types: list[str] = []
+        # Score each event individually, then take top 50 by impact.
+        # This caps the score regardless of DB accumulation, keeping it stable over time.
+        scored_events: list[tuple[float, str]] = []
 
         for ev in region_evs:
             sev = SEVERITY_MAP.get(ev.event_type, 1.0)
@@ -220,14 +218,18 @@ def recalculate_all_regions(session: Session) -> None:
             base = sev * ev.credibility * decay
             if region_def.is_mea:
                 base *= settings.mea_boost_factor
-            total_score += base
-            event_types.append(ev.event_type)
+            scored_events.append((base, ev.event_type))
 
-        # Frequency boost: diminishing returns, max 2× at very high event counts
-        # log(1+50)*0.15 ≈ 0.59 → 1.59×; log(1+200)*0.15 ≈ 0.79 → capped at 2.0
+        # Rank by impact; only the top 50 contribute to the score
+        scored_events.sort(key=lambda x: x[0], reverse=True)
+        top_events = scored_events[:50]
+        total_score = sum(s for s, _ in top_events)
+        event_types = [t for _, t in scored_events]  # All events for trend/dominant
+
+        # Frequency boost based on total event count (density signal), capped at 1.6×
         count = len(region_evs)
         if count > 0:
-            freq_mult = min(1.0 + math.log(1 + count) * 0.15, 2.0)
+            freq_mult = min(1.0 + math.log(1 + count) * 0.10, 1.6)
             total_score *= freq_mult
 
         risk_level = score_to_risk_level(total_score)
