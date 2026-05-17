@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     nasa_firms_api_key: str = ""
     news_api_key: str = ""
 
+    # OpenRouter AI key (optional — used for RSS feed quality verification)
+    open_router_key: str = ""
+    open_router_model: str = "meta-llama/llama-3.1-8b-instruct:free"
+
     # Scheduler intervals
     gdelt_interval_minutes: int = 15
     usgs_interval_minutes: int = 10
@@ -28,16 +32,19 @@ class Settings(BaseSettings):
     # News freshness — articles older than this are skipped during RSS ingest
     news_expiry_days: int = 3
 
-    # Risk thresholds
+    # Risk thresholds — calibrated so R5 is genuinely rare (active war-zone level)
     recency_decay_half_life_hours: float = 6.0
-    r1_threshold: float = 1.0
-    r2_threshold: float = 5.0
-    r3_threshold: float = 15.0
-    r4_threshold: float = 50.0
-    r5_threshold: float = 150.0
+    r1_threshold: float = 3.0
+    r2_threshold: float = 12.0
+    r3_threshold: float = 35.0
+    r4_threshold: float = 80.0
+    r5_threshold: float = 200.0
 
-    # MEA boost
-    mea_boost_factor: float = 8.0
+    # MEA boost — priority weight for Middle East & Africa regions
+    mea_boost_factor: float = 2.0
+
+    # Override lock — minutes a manual override is protected from auto-recalculation
+    override_lock_minutes: int = 15
 
     # Server
     api_host: str = "0.0.0.0"

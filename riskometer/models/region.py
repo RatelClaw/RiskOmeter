@@ -23,6 +23,7 @@ class RegionRisk(SQLModel, table=True):
     last_updated: datetime = Field(default_factory=datetime.utcnow)
     trend: str = "stable"        # "escalating", "stable", "de-escalating"
     is_mea: bool = False         # Middle East & Africa priority region
+    override_locked_until: Optional[datetime] = Field(default=None)  # Manual override lock
 
 
 class RegionDefinition(BaseModel):

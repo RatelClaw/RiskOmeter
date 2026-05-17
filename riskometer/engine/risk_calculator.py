@@ -129,6 +129,7 @@ def recalculate_all_regions(session: Session) -> None:
     """
     Main risk recalculation job.
     Reads all events from the last 48h, scores each region, writes RegionRisk rows.
+    Override-locked regions are skipped until their lock expires.
     """
     cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
     stmt = select(RawEvent).where(RawEvent.ingested_at >= cutoff)
@@ -145,12 +146,25 @@ def recalculate_all_regions(session: Session) -> None:
         if rid not in region_events:
             region_events[rid] = []
 
+    now_utc = datetime.utcnow()
+
     for region_id, region_evs in region_events.items():
         region_def = REGION_MAP.get(region_id)
         if not region_def:
             continue
 
+        # Skip regions that are override-locked
+        existing = session.get(RegionRisk, region_id)
+        if existing and existing.override_locked_until and existing.override_locked_until > now_utc:
+            logger.debug(
+                f"Region {region_id} override-locked until {existing.override_locked_until}, skipping recalc"
+            )
+            continue
+
         # Compute weighted risk score
+        # Formula: sum(severity × credibility × recency_decay) × mea_boost × freq_mult
+        # MEA boost is 2.0 (meaningful priority weight, not an inflation multiplier)
+        # Frequency multiplier is capped at 2.0 to prevent unbounded score growth
         total_score = 0.0
         event_types: list[str] = []
 
@@ -161,32 +175,36 @@ def recalculate_all_regions(session: Session) -> None:
                 settings.recency_decay_half_life_hours,
             )
             base = sev * ev.credibility * decay
-            # MEA boost
             if region_def.is_mea:
                 base *= settings.mea_boost_factor
             total_score += base
             event_types.append(ev.event_type)
 
-        # Apply frequency boost on top
+        # Frequency boost: diminishing returns, max 2× at very high event counts
+        # log(1+50)*0.15 ≈ 0.59 → 1.59×; log(1+200)*0.15 ≈ 0.79 → capped at 2.0
         count = len(region_evs)
         if count > 0:
-            total_score *= _frequency_boost(count) / math.log(1 + 1)  # normalise
+            freq_mult = min(1.0 + math.log(1 + count) * 0.15, 2.0)
+            total_score *= freq_mult
 
         risk_level = score_to_risk_level(total_score)
         dominant = max(set(event_types), key=event_types.count) if event_types else ""
 
-        # Calculate trend (compare to 6h ago if possible)
-        # Simple: check if score is higher than average of last period
+        # Trend: compare recent 6h event density to full 48h window
         trend = "stable"
         recent_cut = datetime.now(timezone.utc) - timedelta(hours=6)
-        recent_evs = [e for e in region_evs if (e.event_at or e.ingested_at) >= recent_cut.replace(tzinfo=None) or (e.event_at or e.ingested_at).replace(tzinfo=timezone.utc) >= recent_cut]
-        if len(recent_evs) > len(region_evs) / 2 and count > 0:
-            trend = "escalating"
-        elif len(recent_evs) < len(region_evs) / 4 and count > 0:
-            trend = "de-escalating"
+        recent_evs = [
+            e for e in region_evs
+            if (e.event_at or e.ingested_at).replace(tzinfo=timezone.utc)
+               >= recent_cut
+        ]
+        if count > 0:
+            if len(recent_evs) > count / 2:
+                trend = "escalating"
+            elif len(recent_evs) < count / 6:
+                trend = "de-escalating"
 
         # Upsert RegionRisk
-        existing = session.get(RegionRisk, region_id)
         if existing:
             old_level = existing.risk_level
             existing.risk_score = round(total_score, 3)

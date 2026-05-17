@@ -1,20 +1,33 @@
-# Byte-compiled / optimized / DLL files
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
+dist/
+build/
 
-# Environments
+# Virtual environment
 .venv/
 env/
 venv/
 ENV/
 
-# Database and Local Config
+# Database
 *.db
+*.sqlite3
+
+# Environment / secrets — never commit
 .env
-
-# OS generated files
-.DS_Store
-
-# GCP credentials (never commit)
 gcp-sa.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude Code — local dev tooling only, not for deployment
+.claude/
+CLAUDE.md
+setup-claude.sh
+
+# Logs
+*.log

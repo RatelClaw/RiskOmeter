@@ -1,3 +1,4 @@
+# Never include in Docker image
 .venv
 .git
 .gitignore
@@ -5,7 +6,21 @@ __pycache__
 *.pyc
 *.pyo
 *.pyd
-.db
+*.db
 riskometer.db
 .env
+gcp-sa.json
+
+# Dev/setup scripts
 setup.sh
+setup-claude.sh
+
+# Claude Code tooling — local only
+.claude/
+CLAUDE.md
+
+# Logs
+*.log
+
+# OS
+.DS_Store

@@ -109,14 +109,21 @@ class GdeltIngestor(BaseIngestor):
                         avg_tone_raw = parts[34]
                         avg_tone = float(avg_tone_raw) if avg_tone_raw else 0.0
 
-                        # Geo fields: ActionGeo lat/lon
-                        lat_str = parts[53]
-                        lon_str = parts[54]
-                        if not lat_str or not lon_str:
-                            continue
-                        lat = float(lat_str)
-                        lon = float(lon_str)
-                        if lat == 0.0 and lon == 0.0:
+                        # GDELT 2.0 column layout (0-indexed, 61 cols total):
+                        # ActionGeo: Type[51] FullName[52] Country[53] ADM1[54] ADM2[55] Lat[56] Long[57]
+                        # Fall back to Actor1Geo (Lat[40] Long[41]) if ActionGeo empty
+                        lat, lon = None, None
+                        for lat_col, lon_col in ((56, 57), (40, 41), (48, 49)):
+                            if lat_col < len(parts) and lon_col < len(parts):
+                                try:
+                                    _lat = float(parts[lat_col])
+                                    _lon = float(parts[lon_col])
+                                    if _lat != 0.0 or _lon != 0.0:
+                                        lat, lon = _lat, _lon
+                                        break
+                                except ValueError:
+                                    continue
+                        if lat is None:
                             continue
 
                         # Date: YYYYMMDDHHMMSS
@@ -134,7 +141,7 @@ class GdeltIngestor(BaseIngestor):
 
                         actor1_country = parts[7] if len(parts) > 7 else ""
                         actor2_country = parts[17] if len(parts) > 17 else ""
-                        geo_country = parts[51] if len(parts) > 51 else ""
+                        geo_country = parts[53] if len(parts) > 53 else ""
                         title = f"GDELT CAMEO:{event_code} | {actor1_country}→{actor2_country} | Tone:{avg_tone:.1f}"
 
                         raw = {
