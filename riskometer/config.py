@@ -18,9 +18,12 @@ class Settings(BaseSettings):
     nasa_firms_api_key: str = ""
     news_api_key: str = ""
 
-    # OpenRouter AI key (optional — used for RSS feed quality verification)
+    # OpenRouter AI — two models:
+    #   geo_verifier: smarter model for geographic relevance checking (the critical layer)
+    #   rss_filter:   cheaper model for RSS article quality pre-screening
     open_router_key: str = ""
-    open_router_model: str = "meta-llama/llama-3.1-8b-instruct:free"
+    open_router_model: str = "meta-llama/llama-3.1-8b-instruct:free"   # RSS pre-screen
+    geo_verifier_model: str = "meta-llama/llama-3.3-70b-instruct:free" # Geo auth layer
 
     # Scheduler intervals
     gdelt_interval_minutes: int = 15

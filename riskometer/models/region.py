@@ -36,3 +36,4 @@ class RegionDefinition(BaseModel):
     cloud_regions: List[str] = []
     is_mea: bool = False
     country_codes: List[str] = []  # ISO-2 country codes in region
+    min_risk_score: float = 0.0   # Baseline floor — guarantees minimum risk level even in news-quiet periods

@@ -31,19 +31,19 @@ logger = logging.getLogger(__name__)
 
 # ── RSS Sources — tiered by credibility ────────────────────────────────────
 RSS_SOURCES = [
-    # Tier 1: Government/wire services (highest credibility)
+    # Tier 1: Wire services / government broadcasters (highest credibility)
     {"name": "rss_reuters", "url": "https://feeds.reuters.com/reuters/worldNews", "credibility": 1.0},
-    {"name": "rss_ap", "url": "https://rsshub.app/ap/topics/apf-intlnews", "credibility": 1.0},
+    {"name": "rss_ap", "url": "https://feeds.apnews.com/rss/apf-intlnews", "credibility": 1.0},
     {"name": "rss_bbc_world", "url": "https://feeds.bbci.co.uk/news/world/rss.xml", "credibility": 0.95},
     {"name": "rss_bbc_middle_east", "url": "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml", "credibility": 0.95},
     {"name": "rss_aljazeera", "url": "https://www.aljazeera.com/xml/rss/all.xml", "credibility": 0.90},
+    {"name": "rss_cnn_world", "url": "https://rss.cnn.com/rss/edition_world.rss", "credibility": 0.90},
     {"name": "rss_guardian_world", "url": "https://www.theguardian.com/world/rss", "credibility": 0.88},
 
     # Tier 2: Broad regional broadsheets
     {"name": "rss_abc_au", "url": "https://www.abc.net.au/news/feed/51120/rss.xml", "credibility": 0.88},
     {"name": "rss_france24", "url": "https://www.france24.com/en/rss", "credibility": 0.88},
     {"name": "rss_dw", "url": "https://rss.dw.com/rdf/rss-en-all", "credibility": 0.88},
-    {"name": "rss_times_india", "url": "https://timesofindia.indiatimes.com/rssfeedstopstories.cms", "credibility": 0.80},
     {"name": "rss_dawn_pk", "url": "https://www.dawn.com/feeds/home", "credibility": 0.82},
     {"name": "rss_haaretz", "url": "https://www.haaretz.com/cmlink/1.628765", "credibility": 0.85},
 
@@ -51,7 +51,6 @@ RSS_SOURCES = [
     {"name": "rss_google_war", "url": "https://news.google.com/rss/search?q=war+conflict+military+attack&hl=en-US&gl=US&ceid=US:en", "credibility": 0.60},
     {"name": "rss_google_mea", "url": "https://news.google.com/rss/search?q=Middle+East+airstrike+missile&hl=en-US&gl=US&ceid=US:en", "credibility": 0.65},
     {"name": "rss_google_asia", "url": "https://news.google.com/rss/search?q=Asia+conflict+military+crisis&hl=en-US&gl=US&ceid=US:en", "credibility": 0.60},
-    {"name": "rss_yahoo_finance", "url": "https://finance.yahoo.com/news/rssindex", "credibility": 0.65},
 ]
 
 # ── Noise blocklist — titles matching these are immediately rejected ─────────
@@ -80,6 +79,11 @@ _NOISE_PATTERNS: list[str] = [
 
 # ── High-severity event types that trigger AI verification ───────────────────
 _AI_VERIFY_TYPES = {"AIRSTRIKE", "WAR", "MISSILE_STRIKE", "EXPLOSION", "NAVAL_ATTACK", "DRONE_ATTACK"}
+
+# ── Persistent cross-cycle deduplication ────────────────────────────────────
+# Key: title hash → first_seen datetime. Prevents the same article from being
+# ingested on every 20-minute RSS cycle (articles stay in feeds for 24-48h).
+_seen_rss_hashes: dict[str, datetime] = {}
 
 # ── City → (lat, lon) lookup ─────────────────────────────────────────────────
 ALL_CITY_COORDS: dict[str, tuple[float, float]] = {
@@ -270,11 +274,20 @@ class RssIngestor(BaseIngestor):
     credibility = 0.9
 
     async def fetch(self) -> list[RawEvent]:
+        global _seen_rss_hashes
         events: list[RawEvent] = []
-        seen_hashes: set[str] = set()
-        expiry_cutoff = datetime.now(timezone.utc) - timedelta(days=settings.news_expiry_days)
+        now = datetime.now(timezone.utc)
+
+        # Prune hashes older than 48h from the persistent store
+        _seen_rss_hashes = {
+            h: t for h, t in _seen_rss_hashes.items()
+            if (now - t).total_seconds() < 48 * 3600
+        }
+
+        expiry_cutoff = now - timedelta(days=settings.news_expiry_days)
         stale_count = 0
         noise_count = 0
+        dedup_count = 0
 
         # Collect articles pending AI verification (high-severity, lower-credibility sources)
         ai_pending: list[dict] = []
@@ -320,11 +333,12 @@ class RssIngestor(BaseIngestor):
                             if title_event_type == "UNKNOWN":
                                 continue
 
-                        # ── Dedup ──────────────────────────────────────────
+                        # ── Dedup (persistent across cycles — same article stays 48h) ──
                         h = hashlib.md5(title[:200].encode()).hexdigest()
-                        if h in seen_hashes:
+                        if h in _seen_rss_hashes:
+                            dedup_count += 1
                             continue
-                        seen_hashes.add(h)
+                        _seen_rss_hashes[h] = now
 
                         # ── Geo-coding ─────────────────────────────────────
                         coords = _extract_coords_from_text(full_text)
@@ -390,7 +404,7 @@ class RssIngestor(BaseIngestor):
 
         logger.info(
             f"RSS: {len(events)} events accepted "
-            f"({stale_count} stale, {noise_count} noise filtered, "
-            f"{len(ai_pending)} AI-verified)"
+            f"({stale_count} stale, {noise_count} noise, "
+            f"{dedup_count} dedup-skipped, {len(ai_pending)} AI-verified)"
         )
         return events

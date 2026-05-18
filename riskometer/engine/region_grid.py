@@ -20,6 +20,7 @@ REGIONS: list[RegionDefinition] = [
         lat=33.3, lon=44.4, is_mea=True,
         cloud_regions=["aws:me-south-1", "azure:uaenorth", "gcp:me-west1"],
         country_codes=["IQ", "KW"],
+        min_risk_score=12.0,  # R2 floor — post-IS instability, Iranian influence
     ),
     RegionDefinition(
         region_id="MEA-SAU-N",
@@ -41,6 +42,7 @@ REGIONS: list[RegionDefinition] = [
         lat=35.7, lon=51.4, is_mea=True,
         cloud_regions=["aws:me-central-1", "azure:uaecentral", "gcp:me-west1"],
         country_codes=["IR"],
+        min_risk_score=15.0,  # R2 floor — nuclear standoff, sanctions, proxy war sponsor
     ),
     RegionDefinition(
         region_id="MEA-YEM",
@@ -48,6 +50,7 @@ REGIONS: list[RegionDefinition] = [
         lat=15.4, lon=44.2, is_mea=True,
         cloud_regions=["aws:me-south-1", "azure:uaenorth"],
         country_codes=["YE"],
+        min_risk_score=20.0,  # R2 floor — active Houthi conflict, Red Sea shipping threat
     ),
     RegionDefinition(
         region_id="MEA-SYR",
@@ -55,6 +58,7 @@ REGIONS: list[RegionDefinition] = [
         lat=33.5, lon=36.3, is_mea=True,
         cloud_regions=["aws:eu-south-1", "azure:northeurope", "gcp:europe-west3"],
         country_codes=["SY", "LB"],
+        min_risk_score=18.0,  # R2 floor — active Syrian conflict + Hezbollah in Lebanon
     ),
     RegionDefinition(
         region_id="MEA-PSE",
@@ -62,6 +66,7 @@ REGIONS: list[RegionDefinition] = [
         lat=31.5, lon=34.5, is_mea=True,
         cloud_regions=["gcp:me-west1", "aws:eu-south-1", "azure:israelcentral"],
         country_codes=["PS", "IL"],
+        min_risk_score=30.0,  # R3 floor — active war, never below R3
     ),
     RegionDefinition(
         region_id="MEA-UAE",
@@ -97,6 +102,7 @@ REGIONS: list[RegionDefinition] = [
         lat=26.5, lon=56.3, is_mea=True,
         cloud_regions=["aws:me-central-1", "azure:uaecentral", "gcp:me-west1"],
         country_codes=["IR", "AE", "OM", "QA", "BH"],
+        min_risk_score=15.0,  # R2 floor — 20% of world oil transits here, perpetual threat
     ),
     RegionDefinition(
         region_id="MEA-LBY",
@@ -111,6 +117,7 @@ REGIONS: list[RegionDefinition] = [
         lat=12.9, lon=30.2, is_mea=True,
         cloud_regions=["aws:af-south-1"],
         country_codes=["SD", "ET", "ER"],
+        min_risk_score=12.0,  # R2 floor — Sudan civil war ongoing
     ),
     RegionDefinition(
         region_id="MEA-PKI",
@@ -118,6 +125,7 @@ REGIONS: list[RegionDefinition] = [
         lat=30.5, lon=67.0, is_mea=True,
         cloud_regions=["aws:ap-south-1", "azure:centralindia"],
         country_codes=["PK", "AF"],
+        min_risk_score=15.0,  # R2 floor — Taliban control Afghanistan, Pakistan instability
     ),
 
     # ── EUROPE ──────────────────────────────────────────────────────────────
@@ -127,6 +135,7 @@ REGIONS: list[RegionDefinition] = [
         lat=49.0, lon=32.0, is_mea=False,
         cloud_regions=["aws:eu-central-1", "azure:northeurope", "gcp:europe-west3"],
         country_codes=["UA", "MD"],
+        min_risk_score=25.0,  # R2 floor — active Russia-Ukraine war
     ),
     RegionDefinition(
         region_id="EUR-RUS-W",

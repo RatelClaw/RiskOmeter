@@ -2,15 +2,16 @@
 Risk Calculator — core scoring engine.
 
 Formula:
-    score = severity × credibility × recency_decay × frequency_boost × mea_boost
-    
+    score = sum_top50(severity × credibility × recency_decay × mea_boost) × freq_mult
+    final  = max(score, region.min_risk_score)
+
 Risk Levels:
-    R0: 0.0 – 1.0  (Minimal)
-    R1: 1.0 – 2.0  (Low)
-    R2: 2.0 – 3.0  (Moderate)
-    R3: 3.0 – 4.0  (Elevated)
-    R4: 4.0 – 5.0  (High — alerts triggered)
-    R5: > 5.0       (Critical — maximum alert)
+    R0: 0.0 – 3.0   (Minimal)
+    R1: 3.0 – 12.0  (Low)
+    R2: 12.0 – 35.0 (Moderate)
+    R3: 35.0 – 80.0 (Elevated)
+    R4: 80.0 – 200.0(High — alerts triggered)
+    R5: > 200.0      (Critical — maximum alert)
 """
 from __future__ import annotations
 
@@ -174,7 +175,7 @@ def recalculate_all_regions(session: Session) -> None:
     Reads all events from the last 48h, scores each region, writes RegionRisk rows.
     Override-locked regions are skipped until their lock expires.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
     stmt = select(RawEvent).where(RawEvent.ingested_at >= cutoff)
     events: Sequence[RawEvent] = session.exec(stmt).all()
 
@@ -231,6 +232,9 @@ def recalculate_all_regions(session: Session) -> None:
         if count > 0:
             freq_mult = min(1.0 + math.log(1 + count) * 0.10, 1.6)
             total_score *= freq_mult
+
+        # Apply baseline floor — strategic hot zones never drop below their minimum
+        total_score = max(total_score, region_def.min_risk_score)
 
         risk_level = score_to_risk_level(total_score)
         non_unknown = [t for t in event_types if t != "UNKNOWN"]
