@@ -49,6 +49,48 @@ CAMEO_HIGH_PRIORITY = {
 
 GDELT_LASTUPDATE_URL = "http://data.gdeltproject.org/gdeltv2/lastupdate.txt"
 
+# Track the last-fetched CSV URL — skip if GDELT hasn't published a new file yet
+_last_fetched_url: str = ""
+
+# Human-readable descriptions for CAMEO 3-digit codes used in CAMEO_HIGH_PRIORITY
+_CAMEO_DESC: dict[str, str] = {
+    "190": "Fight/conventional force",
+    "191": "Impose curfew",
+    "192": "Impose state of emergency",
+    "193": "Declare war",
+    "194": "Launch military force",
+    "195": "Aerial/weapons assault",
+    "196": "Violate ceasefire",
+    "180": "Mass violence",
+    "181": "Abduct/kidnap",
+    "182": "Physical assault",
+    "183": "Car/suicide bombing",
+    "185": "Assassination",
+    "201": "WMD use",
+    "202": "Mass expulsion",
+    "203": "Mass killings",
+    "204": "Ethnic cleansing",
+    "171": "Coerce/threaten",
+    "172": "Blockade",
+    "173": "Impose restrictions",
+    "160": "Reduce relations",
+    "161": "Reject proposal",
+    "163": "Condemn",
+}
+
+# ISO-3 country code → readable name (top MEA + conflict actors)
+_COUNTRY_NAME: dict[str, str] = {
+    "ISR": "Israel", "PSE": "Palestine", "IRN": "Iran", "SAU": "Saudi Arabia",
+    "YEM": "Yemen", "SYR": "Syria", "LBN": "Lebanon", "IRQ": "Iraq",
+    "UKR": "Ukraine", "RUS": "Russia", "USA": "US", "CHN": "China",
+    "PAK": "Pakistan", "IND": "India", "TUR": "Turkey", "EGY": "Egypt",
+    "SDN": "Sudan", "ETH": "Ethiopia", "AFG": "Afghanistan", "LBY": "Libya",
+    "NGA": "Nigeria", "SOM": "Somalia", "MLI": "Mali", "BFA": "Burkina Faso",
+    "HTI": "Haiti", "MMR": "Myanmar", "PRK": "North Korea", "KOR": "South Korea",
+    "JPN": "Japan", "TWN": "Taiwan", "PHL": "Philippines", "VNM": "Vietnam",
+    "GBR": "UK", "FRA": "France", "DEU": "Germany", "ISL": "Israel",
+}
+
 
 def _goldstein_to_severity(goldstein: float, cameo_root: str) -> float:
     """Map GoldsteinScale (-10 to +10) and CAMEO root to severity 1–5."""
@@ -69,6 +111,7 @@ class GdeltIngestor(BaseIngestor):
     credibility = 1.0  # GDELT aggregates multiple credible sources
 
     async def fetch(self) -> list[RawEvent]:
+        global _last_fetched_url
         events: list[RawEvent] = []
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
@@ -87,6 +130,12 @@ class GdeltIngestor(BaseIngestor):
                 if not csv_url:
                     logger.warning("GDELT: No export CSV URL found in lastupdate.txt")
                     return events
+
+                # Skip if GDELT hasn't published a new file since last fetch
+                if csv_url == _last_fetched_url:
+                    logger.debug("GDELT: same file as last fetch, skipping")
+                    return events
+                _last_fetched_url = csv_url
 
                 # Step 2: Download the gzipped CSV
                 csv_resp = await client.get(csv_url)
@@ -173,7 +222,13 @@ class GdeltIngestor(BaseIngestor):
                         actor1_country = parts[7] if len(parts) > 7 else ""
                         actor2_country = parts[17] if len(parts) > 17 else ""
                         geo_country = parts[53] if len(parts) > 53 else ""
-                        title = f"GDELT CAMEO:{event_code} | {actor1_country}→{actor2_country} | Tone:{avg_tone:.1f}"
+
+                        # Build readable title: "Aerial assault: Russia → Ukraine (mentions:12, Goldstein:-8.0)"
+                        cameo_desc = _CAMEO_DESC.get(event_root3, f"CAMEO:{event_code}")
+                        a1 = _COUNTRY_NAME.get(actor1_country, actor1_country) if actor1_country else "Unknown"
+                        a2 = _COUNTRY_NAME.get(actor2_country, actor2_country) if actor2_country else "Unknown"
+                        actors = f"{a1} → {a2}" if actor2_country and actor2_country != actor1_country else a1
+                        title = f"{cameo_desc}: {actors} (mentions:{num_mentions}, Goldstein:{goldstein:.1f})"
 
                         raw = {
                             "event_code": event_code,

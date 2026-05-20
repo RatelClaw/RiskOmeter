@@ -459,6 +459,18 @@ body {
 .driver-type { color: var(--text-primary); font-weight: 600; }
 .driver-meta { color: var(--text-muted); font-size: 0.68rem; }
 
+/* AI Assessment block (inside popup) */
+.ai-assess-block { margin-top: 0.5rem; padding: 0.45rem 0.5rem; background: rgba(59,130,246,0.07); border-left: 2px solid rgba(59,130,246,0.4); border-radius: 0 4px 4px 0; }
+.ai-assess-header { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.25rem; flex-wrap: wrap; }
+.ai-assess-label { font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
+.ai-conf-pill { font-size: 0.62rem; font-weight: 600; padding: 0.08rem 0.35rem; border-radius: 10px; margin-left: auto; }
+.ai-assess-text { font-size: 0.73rem; color: var(--text-secondary); line-height: 1.4; }
+
+/* Region filter badge in feed header */
+.region-filter-badge { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.5rem; background: rgba(59,130,246,0.15); color: var(--accent); border: 1px solid rgba(59,130,246,0.3); border-radius: 12px; font-size: 0.7rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.region-filter-badge::after { content: ' ×'; font-size: 0.8rem; opacity: 0.7; }
+.region-filter-badge:hover { background: rgba(59,130,246,0.25); }
+
 /* Scrollbar */
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }

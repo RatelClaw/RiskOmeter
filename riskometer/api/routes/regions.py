@@ -114,6 +114,10 @@ def _to_feature(r: RegionRisk) -> dict:
             "is_mea": r.is_mea,
             "last_updated": r.last_updated.isoformat() if r.last_updated else None,
             "color": _risk_color(r.risk_level),
+            # AI validation layer
+            "ai_confidence": r.ai_confidence,
+            "ai_assessment": r.ai_assessment,
+            "is_baseline_only": r.is_baseline_only,
         },
     }
 

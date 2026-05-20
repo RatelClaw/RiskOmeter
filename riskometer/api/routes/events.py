@@ -19,6 +19,7 @@ def list_events(
     mea_only: bool = Query(False),
     source: Optional[str] = Query(None),
     hours: int = Query(24, ge=1, le=168),
+    region_id: Optional[str] = Query(None, description="Filter to a specific region"),
 ):
     """Return recent events sorted by ingestion time."""
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
@@ -33,11 +34,13 @@ def list_events(
             stmt = stmt.where(RawEvent.is_mea == True)
         if source:
             stmt = stmt.where(RawEvent.source == source)
+        if region_id:
+            stmt = stmt.where(RawEvent.region_id == region_id)
         events = session.exec(stmt).all()
 
     return {
         "events": [_ev_dict(e) for e in events],
-        "meta": {"count": len(events), "hours": hours, "mea_only": mea_only},
+        "meta": {"count": len(events), "hours": hours, "mea_only": mea_only, "region_id": region_id},
     }
 
 

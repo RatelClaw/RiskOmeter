@@ -22,8 +22,9 @@ class Settings(BaseSettings):
     #   geo_verifier: smarter model for geographic relevance checking (the critical layer)
     #   rss_filter:   cheaper model for RSS article quality pre-screening
     open_router_key: str = ""
-    open_router_model: str = "meta-llama/llama-3.1-8b-instruct:free"   # RSS pre-screen
-    geo_verifier_model: str = "meta-llama/llama-3.3-70b-instruct:free" # Geo auth layer
+    open_router_model: str = "meta-llama/llama-3.1-8b-instruct:free"        # RSS pre-screen
+    geo_verifier_model: str = "meta-llama/llama-3.3-70b-instruct:free"      # Geo auth layer (per-event)
+    risk_validator_model: str = "deepseek/deepseek-r1:free"                  # Risk score validator (per-region, deep reasoning)
 
     # Scheduler intervals
     gdelt_interval_minutes: int = 15

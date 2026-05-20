@@ -137,9 +137,11 @@ async def verify_and_filter(
     if not settings.open_router_key:
         return events  # No API key — pass through all events
 
-    # Only verify sources that have geo-assignment ambiguity
-    VERIFY_SOURCES = {"gdelt", "rss"}
-    skip_sources = {"usgs", "nasa_firms"}
+    # Only verify sources that have geo-assignment ambiguity.
+    # GDELT is excluded: it carries lat/lon coordinates that map precisely to the region —
+    # the geo-verifier can't parse GDELT's CAMEO titles anyway (ISR→ISR notation).
+    VERIFY_SOURCES = {"rss"}
+    skip_sources = {"usgs", "nasa_firms", "gdelt"}
 
     # Separate events that need verification from those that don't
     to_verify: list[tuple[int, RawEvent, str]] = []

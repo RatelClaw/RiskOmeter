@@ -8,6 +8,8 @@ let allRegions = [];
 let allEvents = [];
 let meaFilter = false;
 let feedFilter = 'all';
+let selectedRegionId = null;
+let selectedRegionName = null;
 
 // ── Color helpers ─────────────────────────────────────────────────────────
 const RISK_COLORS = {
@@ -71,8 +73,12 @@ function updateMap(regions) {
       });
     }
 
-    circle.bindPopup(buildPopup(props), { maxWidth: 320 });
-    circle.on('popupopen', () => loadTopEvents(props.region_id));
+    circle.bindPopup(buildPopup(props), { maxWidth: 340 });
+    circle.on('popupopen', () => {
+      loadTopEvents(props.region_id);
+      filterFeedByRegion(props.region_id, props.name);
+    });
+    circle.on('popupclose', () => clearRegionFilter());
     circle.addTo(map);
     markerLayer[props.region_id] = circle;
   });
@@ -83,6 +89,27 @@ function buildPopup(p) {
   const trend = p.trend === 'escalating' ? '↑ Escalating' :
                 p.trend === 'de-escalating' ? '↓ De-escalating' : '→ Stable';
   const mea = p.is_mea ? '<span style="color:#f59e0b;font-size:0.7rem;font-weight:700;">● MEA PRIORITY</span>' : '';
+
+  // AI assessment block
+  let aiBlock = '';
+  if (p.ai_assessment) {
+    const conf = p.ai_confidence != null ? p.ai_confidence : 0.5;
+    const confPct = Math.round(conf * 100);
+    const confColor = conf >= 0.7 ? '#22c55e' : conf >= 0.4 ? '#eab308' : '#f87171';
+    const baselineTag = p.is_baseline_only
+      ? '<span style="color:#f87171;font-size:0.65rem;font-weight:700;margin-left:0.4rem">⚠ FLOOR ONLY</span>'
+      : '';
+    aiBlock = `
+      <div class="ai-assess-block">
+        <div class="ai-assess-header">
+          <span class="ai-assess-label">AI Assessment</span>
+          ${baselineTag}
+          <span class="ai-conf-pill" style="background:${confColor}22;color:${confColor}">${confPct}% confidence</span>
+        </div>
+        <div class="ai-assess-text">${escHtml(p.ai_assessment)}</div>
+      </div>`;
+  }
+
   return `
     <div class="popup-content">
       <h3>${p.name} ${mea}</h3>
@@ -100,6 +127,7 @@ function buildPopup(p) {
         <span class="pk">Updated</span>
         <span class="pv">${p.last_updated ? timeSince(p.last_updated) : '—'}</span>
       </div>
+      ${aiBlock}
       <div id="drivers-${p.region_id}" class="popup-drivers">
         <span style="color:var(--text-muted);font-size:0.7rem">Loading drivers…</span>
       </div>
@@ -156,10 +184,11 @@ function updateTable(regions) {
   }).join('');
 }
 
-function focusRegion(regionId, lat, lon) {
+function focusRegion(regionId, lat, lon, regionName) {
   map.setView([lat, lon], 6, { animate: true });
   const marker = markerLayer[regionId];
   if (marker) marker.openPopup();
+  // popupopen handler will call filterFeedByRegion
 }
 
 // ── Event Feed ────────────────────────────────────────────────────────────
@@ -199,6 +228,40 @@ function filterFeed(type, btn) {
   document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   renderEventFeed(allEvents);
+}
+
+async function filterFeedByRegion(regionId, regionName) {
+  selectedRegionId = regionId;
+  selectedRegionName = regionName;
+  _showRegionBadge(regionName);
+  try {
+    const res = await fetch(`${API}/api/events?region_id=${encodeURIComponent(regionId)}&limit=100&hours=24`);
+    const data = await res.json();
+    allEvents = data.events || [];
+    renderEventFeed(allEvents);
+  } catch (e) { console.error(e); }
+}
+
+function clearRegionFilter() {
+  selectedRegionId = null;
+  selectedRegionName = null;
+  _showRegionBadge(null);
+  // Reload all events
+  fetch(`${API}/api/events?limit=100&hours=24`)
+    .then(r => r.json())
+    .then(d => { allEvents = d.events || []; renderEventFeed(allEvents); })
+    .catch(e => console.error(e));
+}
+
+function _showRegionBadge(name) {
+  let badge = document.getElementById('region-filter-badge');
+  if (!badge) return;
+  if (name) {
+    badge.textContent = name;
+    badge.style.display = 'inline-flex';
+  } else {
+    badge.style.display = 'none';
+  }
 }
 
 function filterMEA(checked) {

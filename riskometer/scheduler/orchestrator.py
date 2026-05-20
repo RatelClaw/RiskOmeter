@@ -69,6 +69,10 @@ async def run_all_ingestion() -> None:
         # Recalculate risk scores
         recalculate_all_regions(session)
 
+        # AI validation — assess whether computed scores are genuine
+        from riskometer.engine.risk_validator import validate_risk_scores
+        await validate_risk_scores(session)
+
     _last_ingest["all"] = datetime.utcnow()
     logger.info(f"Ingest cycle complete — {len(all_events)} verified events")
 
@@ -77,6 +81,7 @@ async def _gdelt_job() -> None:
     from riskometer.ingestion.gdelt import GdeltIngestor
     from riskometer.engine.risk_calculator import recalculate_all_regions
     from riskometer.engine.geo_verifier import verify_and_filter
+    from riskometer.engine.risk_validator import validate_risk_scores
     from riskometer.engine.region_grid import REGION_MAP
     from riskometer.storage import get_session
     evs = await GdeltIngestor().fetch()
@@ -86,6 +91,7 @@ async def _gdelt_job() -> None:
             session.add(ev)
         session.commit()
         recalculate_all_regions(session)
+        await validate_risk_scores(session)
     _last_ingest["gdelt"] = datetime.utcnow()
 
 
@@ -106,6 +112,7 @@ async def _rss_job() -> None:
     from riskometer.ingestion.rss import RssIngestor
     from riskometer.engine.risk_calculator import recalculate_all_regions
     from riskometer.engine.geo_verifier import verify_and_filter
+    from riskometer.engine.risk_validator import validate_risk_scores
     from riskometer.engine.region_grid import REGION_MAP
     from riskometer.storage import get_session
     evs = await RssIngestor().fetch()
@@ -115,6 +122,7 @@ async def _rss_job() -> None:
             session.add(ev)
         session.commit()
         recalculate_all_regions(session)
+        await validate_risk_scores(session)
     _last_ingest["rss"] = datetime.utcnow()
 
 
