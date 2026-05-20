@@ -10,6 +10,7 @@ let meaFilter = false;
 let feedFilter = 'all';
 let selectedRegionId = null;
 let selectedRegionName = null;
+let _mapRefreshing = false;  // suppresses feed re-filter when updateMap reopens a popup
 
 // ── Color helpers ─────────────────────────────────────────────────────────
 const RISK_COLORS = {
@@ -42,6 +43,9 @@ function initMap() {
 
 // ── Region markers ────────────────────────────────────────────────────────
 function updateMap(regions) {
+  // Track which popup was open so we can reopen it after rebuilding markers
+  const openRegionId = Object.entries(markerLayer).find(([, m]) => m.isPopupOpen())?.[0];
+
   // Remove old markers
   Object.values(markerLayer).forEach(m => map.removeLayer(m));
   markerLayer = {};
@@ -76,12 +80,22 @@ function updateMap(regions) {
     circle.bindPopup(buildPopup(props), { maxWidth: 340 });
     circle.on('popupopen', () => {
       loadTopEvents(props.region_id);
-      filterFeedByRegion(props.region_id, props.name);
+      // Skip feed re-filter when updateMap silently reopens a popup during map refresh
+      if (!_mapRefreshing) {
+        filterFeedByRegion(props.region_id, props.name);
+      }
     });
-    circle.on('popupclose', () => clearRegionFilter());
+    // No popupclose handler — filter only clears via the × badge
     circle.addTo(map);
     markerLayer[props.region_id] = circle;
   });
+
+  // Silently reopen popup that was open before the map rebuilt
+  if (openRegionId && markerLayer[openRegionId]) {
+    _mapRefreshing = true;
+    markerLayer[openRegionId].openPopup();
+    _mapRefreshing = false;
+  }
 }
 
 function buildPopup(p) {
@@ -440,9 +454,14 @@ async function submitOverride() {
 // ── Main Data Refresh ─────────────────────────────────────────────────────
 async function refreshAll() {
   try {
+    // If a region is selected, keep the feed filtered to that region
+    const eventsUrl = selectedRegionId
+      ? `${API}/api/events?region_id=${encodeURIComponent(selectedRegionId)}&limit=100&hours=24`
+      : `${API}/api/events?limit=100&hours=24`;
+
     const [regRes, evRes] = await Promise.all([
       fetch(`${API}/api/regions`),
-      fetch(`${API}/api/events?limit=100&hours=24`),
+      fetch(eventsUrl),
     ]);
     const regData = await regRes.json();
     const evData = await evRes.json();
