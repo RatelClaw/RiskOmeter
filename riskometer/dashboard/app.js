@@ -9,6 +9,11 @@ let allEvents = [];
 let meaFilter = false;
 let feedFilter = 'all';
 
+// ── Feed region filter state ───────────────────────────────────────────────
+let selectedRegionId = null;    // region_id currently filtering the feed
+let selectedRegionName = null;  // human name for the badge
+let _mapRefreshing = false;     // true while updateMap rebuilds markers — suppresses feed re-filter
+
 // ── Color helpers ─────────────────────────────────────────────────────────
 const RISK_COLORS = {
   R0: '#22c55e', R1: '#84cc16', R2: '#eab308',
@@ -40,7 +45,9 @@ function initMap() {
 
 // ── Region markers ────────────────────────────────────────────────────────
 function updateMap(regions) {
-  // Remove old markers
+  // Preserve which popup was open before we tear everything down
+  const openRegionId = Object.entries(markerLayer).find(([, m]) => m.isPopupOpen())?.[0] || null;
+
   Object.values(markerLayer).forEach(m => map.removeLayer(m));
   markerLayer = {};
 
@@ -63,7 +70,6 @@ function updateMap(regions) {
       fillOpacity: isR5 ? 0.85 : 0.65,
     });
 
-    // Add pulsing effect for R4/R5 via CSS class (workaround with SVG element)
     if (props.risk_level === 'R4' || isR5) {
       circle.on('add', () => {
         const el = circle.getElement();
@@ -71,10 +77,27 @@ function updateMap(regions) {
       });
     }
 
-    circle.bindPopup(buildPopup(props), { maxWidth: 300 });
+    circle.bindPopup(buildPopup(props), { maxWidth: 380 });
+
+    // On popup open: filter feed + load AI insight
+    // setTimeout defers loadInsight until Leaflet has inserted the popup HTML into the DOM
+    circle.on('popupopen', () => {
+      if (!_mapRefreshing) {
+        setRegionFilter(props.region_id, props.name);
+      }
+      setTimeout(() => loadInsight(props.region_id), 150);
+    });
+
     circle.addTo(map);
     markerLayer[props.region_id] = circle;
   });
+
+  // Silently reopen popup that was open before the rebuild
+  if (openRegionId && markerLayer[openRegionId]) {
+    _mapRefreshing = true;
+    markerLayer[openRegionId].openPopup();
+    _mapRefreshing = false;
+  }
 }
 
 function buildPopup(p) {
@@ -99,7 +122,23 @@ function buildPopup(p) {
         <span class="pk">Updated</span>
         <span class="pv">${p.last_updated ? timeSince(p.last_updated) : '—'}</span>
       </div>
+      <div class="insight-section">
+        <div class="insight-label">INSIGHT</div>
+        <div class="insight-body" id="insight-${p.region_id}">
+          <span class="insight-loading">Analyzing…</span>
+        </div>
+      </div>
     </div>`;
+}
+
+async function loadInsight(regionId) {
+  try {
+    const res = await fetch(`${API}/api/regions/${regionId}/insight`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const el = document.getElementById(`insight-${regionId}`);
+    if (el && data.insight) el.textContent = data.insight;
+  } catch (_) {}
 }
 
 // ── Risk Table ────────────────────────────────────────────────────────────
@@ -138,17 +177,22 @@ function focusRegion(regionId, lat, lon) {
   map.setView([lat, lon], 6, { animate: true });
   const marker = markerLayer[regionId];
   if (marker) marker.openPopup();
+  // popupopen handler will call setRegionFilter
 }
 
 // ── Event Feed ────────────────────────────────────────────────────────────
 function renderEventFeed(events) {
   const feed = document.getElementById('event-feed');
-  let filtered = events;
-  if (feedFilter === 'mea') filtered = events.filter(e => e.is_mea);
-  if (feedFilter === 'high') filtered = events.filter(e => e.severity >= 4);
+  // Fire events are excluded from cloud risk scoring — don't clutter the feed with them
+  let filtered = events.filter(e => e.event_type !== 'FIRE_MODERATE' && e.event_type !== 'FIRE_LARGE');
+  if (feedFilter === 'mea') filtered = filtered.filter(e => e.is_mea);
+  if (feedFilter === 'high') filtered = filtered.filter(e => e.severity >= 4);
 
   if (!filtered.length) {
-    feed.innerHTML = '<div class="loading-cell">No events matching filter</div>';
+    const msg = selectedRegionId
+      ? `No events found for <strong>${escHtml(selectedRegionName)}</strong> in the last 24h`
+      : 'No events matching filter';
+    feed.innerHTML = `<div class="loading-cell">${msg}</div>`;
     return;
   }
 
@@ -156,16 +200,32 @@ function renderEventFeed(events) {
     const sev = Math.round(ev.severity);
     const meaCls = ev.is_mea ? 'is-mea' : (sev >= 4 ? 'sev-high' : '');
     const src = ev.source.replace('rss_', '').toUpperCase();
+    const hasUrl = !!(ev.url && ev.url.trim());
+
+    // AI score badge (only shown when validated)
+    let aiBadge = '';
+    if (ev.ai_score != null) {
+      const s = ev.ai_score;
+      const [cls, label] = s >= 0.7 ? ['ai-ok', '✓'] : s >= 0.4 ? ['ai-warn', '~'] : ['ai-low', '✗'];
+      aiBadge = `<span class="ai-badge ${cls}" title="AI confidence: ${Math.round(s*100)}%">${label}</span>`;
+    }
+
+    // External link indicator for clickable events
+    const linkIcon = hasUrl ? '<span class="ev-link-icon" aria-hidden="true">↗</span>' : '';
+
     return `
-      <div class="event-item ${meaCls}" ${ev.url ? `onclick="window.open('${ev.url}','_blank')"` : ''}>
+      <div class="event-item ${meaCls} ${hasUrl ? 'has-link' : ''}"
+           ${hasUrl ? `data-url="${escAttr(ev.url)}"` : ''}
+           onclick="openSource(this)">
         <div class="event-sev ${sevClass(ev.severity)}">${sev}</div>
         <div class="event-body">
-          <div class="event-title" title="${escHtml(ev.title)}">${escHtml(ev.title)}</div>
+          <div class="event-title" title="${escHtml(ev.title)}">${escHtml(ev.title)}${linkIcon}</div>
           <div class="event-meta">
             <span class="event-source">${src}</span>
-            <span>${ev.event_type}</span>
+            <span>${ev.event_type.replace(/_/g, ' ')}</span>
             <span>${ev.region_id || '—'}</span>
             <span>${ev.ingested_at ? timeSince(ev.ingested_at) : ''}</span>
+            ${aiBadge}
           </div>
         </div>
       </div>`;
@@ -177,6 +237,58 @@ function filterFeed(type, btn) {
   document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   renderEventFeed(allEvents);
+}
+
+// ── Region feed filter ────────────────────────────────────────────────────
+function setRegionFilter(regionId, regionName) {
+  selectedRegionId = regionId;
+  selectedRegionName = regionName;
+  _updateFilterBadge();
+  _loadFeedEvents();
+}
+
+function clearRegionFilter() {
+  selectedRegionId = null;
+  selectedRegionName = null;
+  _updateFilterBadge();
+  _loadFeedEvents();
+}
+
+function _updateFilterBadge() {
+  const badge = document.getElementById('feed-region-badge');
+  if (!badge) return;
+  if (selectedRegionId) {
+    badge.innerHTML =
+      escHtml(selectedRegionName || selectedRegionId) +
+      ' <span class="badge-clear" onclick="clearRegionFilter()" title="Clear filter">×</span>';
+    badge.style.display = 'inline-flex';
+  } else {
+    badge.style.display = 'none';
+  }
+}
+
+async function _loadFeedEvents() {
+  try {
+    const qs = selectedRegionId
+      ? `region_id=${encodeURIComponent(selectedRegionId)}&limit=100&hours=24`
+      : 'limit=100&hours=24';
+    const res = await fetch(`${API}/api/events?${qs}`);
+    const data = await res.json();
+    allEvents = data.events || [];
+    renderEventFeed(allEvents);
+  } catch (e) {
+    console.error('Feed load error:', e);
+  }
+}
+
+// ── Source URL handler ────────────────────────────────────────────────────
+function openSource(el) {
+  const url = el.dataset && el.dataset.url;
+  if (url) window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function escAttr(s) {
+  return (s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function filterMEA(checked) {
@@ -256,11 +368,15 @@ async function updateHealth() {
   try {
     const res = await fetch(`${API}/api/health`);
     const data = await res.json();
-    document.getElementById('val-events').textContent = data.stats?.total_events_in_db ?? '—';
+    const evCount = data.stats?.total_events_in_db ?? 0;
+    document.getElementById('val-events').textContent = evCount;
     const top = data.stats?.highest_risk_region;
     if (top && top.id) {
       document.getElementById('val-high-risk').textContent = `${top.risk_level} ${top.name}`;
     }
+    // Show warming banner if no events yet (fresh start)
+    const banner = document.getElementById('warming-banner');
+    if (banner) banner.style.display = evCount === 0 ? 'flex' : 'none';
   } catch (e) {}
   document.getElementById('val-last-update').textContent = new Date().toLocaleTimeString();
 }
@@ -355,22 +471,19 @@ async function submitOverride() {
 // ── Main Data Refresh ─────────────────────────────────────────────────────
 async function refreshAll() {
   try {
-    const [regRes, evRes] = await Promise.all([
-      fetch(`${API}/api/regions`),
-      fetch(`${API}/api/events?limit=100&hours=24`),
-    ]);
+    const regRes = await fetch(`${API}/api/regions`);
     const regData = await regRes.json();
-    const evData = await evRes.json();
-
     allRegions = regData.features || [];
-    allEvents = evData.events || [];
+
+    await Promise.all([
+      _loadFeedEvents(),
+      updateHealth(),
+      checkAlerts(),
+    ]);
 
     updateMap(allRegions);
     updateTable(allRegions);
-    renderEventFeed(allEvents);
     updateCloudPanel(allRegions);
-    await updateHealth();
-    await checkAlerts();
   } catch (e) {
     console.error('Refresh error:', e);
   }

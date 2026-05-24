@@ -52,6 +52,14 @@
   <div class="alert-banner" id="alert-banner" style="display:none"></div>
 
   <!-- Main Layout -->
+  <!-- Warming banner — shown only during fresh-start ingest (no events yet) -->
+  <div id="warming-banner" style="display:none;align-items:center;justify-content:center;gap:10px;
+       background:rgba(99,102,241,0.15);border-bottom:1px solid rgba(99,102,241,0.3);
+       padding:8px 16px;font-size:0.8rem;color:#a5b4fc;">
+    <span style="animation:spin 1.2s linear infinite;display:inline-block">⟳</span>
+    Fresh start — ingesting live data from GDELT, NASA, USGS, RSS… <strong>ready in ~60 seconds</strong>
+  </div>
+
   <main class="main-layout">
     <!-- Left: Map -->
     <section class="map-panel">
@@ -103,7 +111,7 @@
       <!-- Live Event Feed -->
       <div class="panel-card events-card">
         <div class="panel-header">
-          <h2 class="panel-title">📡 Live Event Feed</h2>
+          <h2 class="panel-title">📡 Live Event Feed <span id="feed-region-badge" style="display:none"></span></h2>
           <div class="feed-filters">
             <button class="filter-btn active" onclick="filterFeed('all', this)">All</button>
             <button class="filter-btn" onclick="filterFeed('mea', this)">MEA</button>

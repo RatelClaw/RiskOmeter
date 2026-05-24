@@ -4,22 +4,20 @@ FROM python:3.11-slim
 # Install uv
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
-# Set working directory
 WORKDIR /app
 
-# Copy dependency files
-COPY pyproject.toml README.md .
+# Install deps first (cached layer unless pyproject.toml changes)
+COPY pyproject.toml README.md ./
+RUN uv pip install --system .
 
-# Install dependencies using uv
-# --system tells uv to install into the system site-packages
-RUN uv pip install --system . 
-
-# Copy the rest of the application
+# Copy application code (.dockerignore excludes .env, gcp-sa.json, *.db)
 COPY . .
 
-# Expose the API port
+# DB lives at /data/riskometer.db so it survives container restarts
+# (App Runner is ephemeral — DB resets on each deploy, which is intentional for UAT)
+ENV DATABASE_URL=sqlite:////data/riskometer.db
+RUN mkdir -p /data
+
 EXPOSE 8080
 
-# Run the application
-# We use the module execution to ensure paths are correct
 CMD ["python", "-m", "riskometer.main"]

@@ -635,3 +635,70 @@ select.form-input {
 .sev-3 { background:rgba(234,179,8,0.2); color:#eab308; }
 .sev-2 { background:rgba(132,204,22,0.15); color:#84cc16; }
 .sev-1 { background:rgba(34,197,94,0.15); color:#22c55e; }
+
+/* AI validator score badges */
+.ai-badge { font-size:0.65rem; padding:1px 5px; border-radius:4px; font-weight:600; margin-left:4px; }
+.ai-badge.ai-ok   { background:rgba(34,197,94,0.2);  color:#22c55e; }
+.ai-badge.ai-warn { background:rgba(234,179,8,0.2);  color:#eab308; }
+.ai-badge.ai-low  { background:rgba(239,68,68,0.2);  color:#ef4444; }
+
+/* Clickable event items */
+.event-item.has-link { cursor:pointer; }
+.event-item.has-link:hover { background:rgba(255,255,255,0.06); }
+.ev-link-icon { opacity:0.5; font-size:0.7rem; margin-left:3px; }
+
+/* Region filter badge in feed header */
+#feed-region-badge {
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  font-size:0.7rem;
+  font-weight:500;
+  background:rgba(99,102,241,0.25);
+  color:#a5b4fc;
+  border:1px solid rgba(99,102,241,0.4);
+  border-radius:12px;
+  padding:2px 8px;
+  margin-left:8px;
+  vertical-align:middle;
+  cursor:default;
+}
+#feed-region-badge .badge-clear {
+  cursor:pointer;
+  opacity:0.7;
+  margin-left:2px;
+}
+#feed-region-badge .badge-clear:hover { opacity:1; }
+
+/* ── Insight section in map popup ─────────────────────────────────────────── */
+.insight-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255,255,255,0.10);
+}
+.insight-label {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #6366f1;
+  margin-bottom: 5px;
+  text-transform: uppercase;
+}
+.insight-body {
+  font-size: 0.72rem;
+  line-height: 1.55;
+  color: #cbd5e1;
+  max-height: 110px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.insight-loading {
+  color: #475569;
+  font-style: italic;
+  font-size: 0.7rem;
+  animation: pulse 1.5s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 0.4; }
+  50%       { opacity: 1.0; }
+}

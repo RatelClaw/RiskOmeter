@@ -92,6 +92,13 @@ class NasaFirmsIngestor(BaseIngestor):
                         f"Confidence: {confidence}%"
                     )
 
+                    # Generate NASA FIRMS Worldview link for direct map view
+                    map_date = acq_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                    firms_url = (
+                        f"https://firms.modaps.eosdis.nasa.gov/map/"
+                        f"#d:{map_date};@{lon:.4f},{lat:.4f},8z"
+                    )
+
                     raw = {
                         "frp_mw": frp,
                         "confidence_pct": confidence,
@@ -109,6 +116,7 @@ class NasaFirmsIngestor(BaseIngestor):
                         lon=lon,
                         title=title,
                         description=description,
+                        url=firms_url,
                         raw_data=json.dumps(raw),
                         event_at=event_at,
                     )

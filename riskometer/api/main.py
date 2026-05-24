@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from riskometer.api.routes import events, health, override, regions
+from riskometer.api.routes import events, health, insights, override, regions
 from riskometer.config import settings
 from riskometer.engine.risk_calculator import recalculate_all_regions
 from riskometer.engine.region_grid import REGION_MAP
@@ -91,6 +91,7 @@ app.include_router(regions.router, prefix="/api")
 app.include_router(events.router, prefix="/api")
 app.include_router(health.router, prefix="/api")
 app.include_router(override.router, prefix="/api")
+app.include_router(insights.router, prefix="/api")
 
 # Serve dashboard as static
 if DASHBOARD_DIR.exists():
