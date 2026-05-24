@@ -66,20 +66,10 @@ def _seed_regions() -> None:
 
 
 async def _initial_ingest() -> None:
-    """Run 3 rapid warmup rounds at startup so the deployed DB isn't empty.
-    GDELT deduplicates by URL, so it only fetches when a new file is available.
-    RSS/USGS/FIRMS can fetch fresh data each round.
-    """
-    from riskometer.scheduler.orchestrator import run_all_ingestion
+    """Run all ingestion sources once at startup."""
     await asyncio.sleep(2)
+    from riskometer.scheduler.orchestrator import run_all_ingestion
     await run_all_ingestion()
-    logger.info("Warmup round 1/3 complete")
-    await asyncio.sleep(300)   # 5 minutes
-    await run_all_ingestion()
-    logger.info("Warmup round 2/3 complete")
-    await asyncio.sleep(300)   # 5 minutes
-    await run_all_ingestion()
-    logger.info("Warmup round 3/3 complete — handing off to scheduler")
 
 
 app = FastAPI(

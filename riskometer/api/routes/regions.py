@@ -2,15 +2,12 @@
 from __future__ import annotations
 
 import json
-import math
 from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Query
 from sqlmodel import select
 
-from riskometer.config import settings
-from riskometer.models.event import RawEvent
 from riskometer.models.region import RegionRisk
 from riskometer.storage import get_session
 
@@ -49,54 +46,6 @@ def get_region(region_id: str):
     return _to_feature(region)
 
 
-@router.get("/regions/{region_id}/top-events")
-def get_top_events(region_id: str, limit: int = Query(5, ge=1, le=20)):
-    """Return top-N events driving risk for a region, ranked by impact = severity × credibility × recency_decay."""
-    cutoff = datetime.utcnow() - timedelta(hours=48)
-    with get_session() as session:
-        region = session.get(RegionRisk, region_id)
-        if not region:
-            from fastapi import HTTPException
-            raise HTTPException(status_code=404, detail="Region not found")
-
-        stmt = (
-            select(RawEvent)
-            .where(RawEvent.region_id == region_id)
-            .where(RawEvent.ingested_at >= cutoff)
-        )
-        events = session.exec(stmt).all()
-
-    half_life = settings.recency_decay_half_life_hours
-
-    def _impact(ev: RawEvent) -> float:
-        ts = ev.event_at or ev.ingested_at
-        # Normalize to naive UTC for consistent arithmetic
-        if ts.tzinfo is not None:
-            ts = ts.replace(tzinfo=None)
-        age_h = (datetime.utcnow() - ts).total_seconds() / 3600
-        decay = math.exp(-math.log(2) * age_h / half_life)
-        return ev.severity * ev.credibility * decay
-
-    ranked = sorted(events, key=_impact, reverse=True)[:limit]
-
-    return {
-        "region_id": region_id,
-        "region_name": region.name,
-        "events": [
-            {
-                "event_type": ev.event_type,
-                "severity": ev.severity,
-                "credibility": ev.credibility,
-                "impact": round(_impact(ev), 3),
-                "title": ev.title[:200],
-                "source": ev.source,
-                "event_at": (ev.event_at or ev.ingested_at).isoformat(),
-            }
-            for ev in ranked
-        ],
-    }
-
-
 def _to_feature(r: RegionRisk) -> dict:
     cloud = json.loads(r.cloud_regions) if r.cloud_regions else []
     return {
@@ -114,10 +63,6 @@ def _to_feature(r: RegionRisk) -> dict:
             "is_mea": r.is_mea,
             "last_updated": r.last_updated.isoformat() if r.last_updated else None,
             "color": _risk_color(r.risk_level),
-            # AI validation layer
-            "ai_confidence": r.ai_confidence,
-            "ai_assessment": r.ai_assessment,
-            "is_baseline_only": r.is_baseline_only,
         },
     }
 

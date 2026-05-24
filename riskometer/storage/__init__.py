@@ -16,20 +16,8 @@ engine = create_engine(
 
 
 def create_db_and_tables() -> None:
-    """Create all tables if they don't exist, and apply lightweight migrations."""
-    from sqlalchemy import text
+    """Create all tables if they don't exist."""
     SQLModel.metadata.create_all(engine)
-    # Graceful migration: add new columns to existing tables (SQLite doesn't auto-add)
-    _migrations = [
-        "ALTER TABLE region_risk ADD COLUMN override_locked_until DATETIME",
-    ]
-    with engine.connect() as conn:
-        for stmt in _migrations:
-            try:
-                conn.execute(text(stmt))
-                conn.commit()
-            except Exception:
-                pass  # Column already exists
 
 
 def get_session() -> Session:

@@ -1,21 +1,21 @@
 """
 API route: /api/override/risk
-Manual risk level override — protected by a configurable lock window.
+Manual risk level override for testing purposes.
+Controlled by RISK_OVERRIDE_ENABLED in .env (default True).
 
 POST /api/override/risk
     body: { region_id, risk_level, note }
-    Locks the region from auto-recalculation for OVERRIDE_LOCK_MINUTES (default 15).
 
 GET  /api/override/risk
-    returns: list of all active overrides + lock expiry times
+    returns: list of all active overrides
 
 DELETE /api/override/risk/{region_id}
-    clears the override and releases the lock immediately
+    clears the override and restores calculated score
 """
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
@@ -85,12 +85,10 @@ def override_risk(req: OverrideRequest):
         }
         new_score = score_map[req.risk_level]
 
-        lock_until = datetime.utcnow() + timedelta(minutes=settings.override_lock_minutes)
         region.risk_level = req.risk_level
         region.risk_score = new_score
         region.last_updated = datetime.utcnow()
         region.trend = "escalating" if score_map.get(req.risk_level, 0) > old_score else "de-escalating"
-        region.override_locked_until = lock_until
         session.add(region)
 
         # Create an alert if elevated to R4/R5
@@ -136,7 +134,6 @@ def override_risk(req: OverrideRequest):
         "override_score": new_score,
         "note": req.note,
         "set_at": datetime.utcnow().isoformat(),
-        "locked_until": lock_until.isoformat(),
     }
 
     logger.warning(
@@ -150,11 +147,7 @@ def override_risk(req: OverrideRequest):
         "previous": {"level": old_level, "score": old_score},
         "current": {"level": req.risk_level, "score": new_score},
         "note": req.note,
-        "lock": {
-            "locked_until": lock_until.isoformat(),
-            "lock_minutes": settings.override_lock_minutes,
-            "message": f"Auto-recalculation suppressed for {settings.override_lock_minutes} minutes.",
-        },
+        "warning": "Override will be replaced on next auto-recalculation cycle.",
     }
 
 
@@ -184,12 +177,5 @@ def clear_override(region_id: str):
             status_code=404,
             detail=f"No active override found for region '{region_id}'.",
         )
-    # Release the DB lock so next recalculation cycle restores computed score
-    with get_session() as session:
-        region = session.get(RegionRisk, region_id)
-        if region:
-            region.override_locked_until = None
-            session.add(region)
-            session.commit()
-    logger.info(f"Override cleared and lock released for {region_id}")
+    logger.info(f"Override cleared for {region_id}")
     return {"status": "cleared", "region_id": region_id, "removed": removed}

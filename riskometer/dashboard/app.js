@@ -8,9 +8,6 @@ let allRegions = [];
 let allEvents = [];
 let meaFilter = false;
 let feedFilter = 'all';
-let selectedRegionId = null;
-let selectedRegionName = null;
-let _mapRefreshing = false;  // suppresses feed re-filter when updateMap reopens a popup
 
 // ── Color helpers ─────────────────────────────────────────────────────────
 const RISK_COLORS = {
@@ -43,9 +40,6 @@ function initMap() {
 
 // ── Region markers ────────────────────────────────────────────────────────
 function updateMap(regions) {
-  // Track which popup was open so we can reopen it after rebuilding markers
-  const openRegionId = Object.entries(markerLayer).find(([, m]) => m.isPopupOpen())?.[0];
-
   // Remove old markers
   Object.values(markerLayer).forEach(m => map.removeLayer(m));
   markerLayer = {};
@@ -77,25 +71,10 @@ function updateMap(regions) {
       });
     }
 
-    circle.bindPopup(buildPopup(props), { maxWidth: 340 });
-    circle.on('popupopen', () => {
-      loadTopEvents(props.region_id);
-      // Skip feed re-filter when updateMap silently reopens a popup during map refresh
-      if (!_mapRefreshing) {
-        filterFeedByRegion(props.region_id, props.name);
-      }
-    });
-    // No popupclose handler — filter only clears via the × badge
+    circle.bindPopup(buildPopup(props), { maxWidth: 300 });
     circle.addTo(map);
     markerLayer[props.region_id] = circle;
   });
-
-  // Silently reopen popup that was open before the map rebuilt
-  if (openRegionId && markerLayer[openRegionId]) {
-    _mapRefreshing = true;
-    markerLayer[openRegionId].openPopup();
-    _mapRefreshing = false;
-  }
 }
 
 function buildPopup(p) {
@@ -103,27 +82,6 @@ function buildPopup(p) {
   const trend = p.trend === 'escalating' ? '↑ Escalating' :
                 p.trend === 'de-escalating' ? '↓ De-escalating' : '→ Stable';
   const mea = p.is_mea ? '<span style="color:#f59e0b;font-size:0.7rem;font-weight:700;">● MEA PRIORITY</span>' : '';
-
-  // AI assessment block
-  let aiBlock = '';
-  if (p.ai_assessment) {
-    const conf = p.ai_confidence != null ? p.ai_confidence : 0.5;
-    const confPct = Math.round(conf * 100);
-    const confColor = conf >= 0.7 ? '#22c55e' : conf >= 0.4 ? '#eab308' : '#f87171';
-    const baselineTag = p.is_baseline_only
-      ? '<span style="color:#f87171;font-size:0.65rem;font-weight:700;margin-left:0.4rem">⚠ FLOOR ONLY</span>'
-      : '';
-    aiBlock = `
-      <div class="ai-assess-block">
-        <div class="ai-assess-header">
-          <span class="ai-assess-label">AI Assessment</span>
-          ${baselineTag}
-          <span class="ai-conf-pill" style="background:${confColor}22;color:${confColor}">${confPct}% confidence</span>
-        </div>
-        <div class="ai-assess-text">${escHtml(p.ai_assessment)}</div>
-      </div>`;
-  }
-
   return `
     <div class="popup-content">
       <h3>${p.name} ${mea}</h3>
@@ -141,29 +99,7 @@ function buildPopup(p) {
         <span class="pk">Updated</span>
         <span class="pv">${p.last_updated ? timeSince(p.last_updated) : '—'}</span>
       </div>
-      ${aiBlock}
-      <div id="drivers-${p.region_id}" class="popup-drivers">
-        <span style="color:var(--text-muted);font-size:0.7rem">Loading drivers…</span>
-      </div>
     </div>`;
-}
-
-async function loadTopEvents(regionId) {
-  const container = document.getElementById(`drivers-${regionId}`);
-  if (!container) return;
-  try {
-    const res = await fetch(`${API}/api/regions/${regionId}/top-events?limit=5`);
-    if (!res.ok) { container.innerHTML = ''; return; }
-    const data = await res.json();
-    const items = data.events || [];
-    if (!items.length) { container.innerHTML = ''; return; }
-    container.innerHTML = `<div class="drivers-label">Top Risk Drivers</div>` +
-      items.map(ev => `
-        <div class="driver-item">
-          <span class="driver-type">${ev.event_type.replace(/_/g,' ')}</span>
-          <span class="driver-meta">sev ${ev.severity.toFixed(1)} · ${ev.source.replace('rss_','')}</span>
-        </div>`).join('');
-  } catch(e) { container.innerHTML = ''; }
 }
 
 // ── Risk Table ────────────────────────────────────────────────────────────
@@ -198,11 +134,10 @@ function updateTable(regions) {
   }).join('');
 }
 
-function focusRegion(regionId, lat, lon, regionName) {
+function focusRegion(regionId, lat, lon) {
   map.setView([lat, lon], 6, { animate: true });
   const marker = markerLayer[regionId];
   if (marker) marker.openPopup();
-  // popupopen handler will call filterFeedByRegion
 }
 
 // ── Event Feed ────────────────────────────────────────────────────────────
@@ -242,40 +177,6 @@ function filterFeed(type, btn) {
   document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   renderEventFeed(allEvents);
-}
-
-async function filterFeedByRegion(regionId, regionName) {
-  selectedRegionId = regionId;
-  selectedRegionName = regionName;
-  _showRegionBadge(regionName);
-  try {
-    const res = await fetch(`${API}/api/events?region_id=${encodeURIComponent(regionId)}&limit=100&hours=24`);
-    const data = await res.json();
-    allEvents = data.events || [];
-    renderEventFeed(allEvents);
-  } catch (e) { console.error(e); }
-}
-
-function clearRegionFilter() {
-  selectedRegionId = null;
-  selectedRegionName = null;
-  _showRegionBadge(null);
-  // Reload all events
-  fetch(`${API}/api/events?limit=100&hours=24`)
-    .then(r => r.json())
-    .then(d => { allEvents = d.events || []; renderEventFeed(allEvents); })
-    .catch(e => console.error(e));
-}
-
-function _showRegionBadge(name) {
-  let badge = document.getElementById('region-filter-badge');
-  if (!badge) return;
-  if (name) {
-    badge.textContent = name;
-    badge.style.display = 'inline-flex';
-  } else {
-    badge.style.display = 'none';
-  }
 }
 
 function filterMEA(checked) {
@@ -454,14 +355,9 @@ async function submitOverride() {
 // ── Main Data Refresh ─────────────────────────────────────────────────────
 async function refreshAll() {
   try {
-    // If a region is selected, keep the feed filtered to that region
-    const eventsUrl = selectedRegionId
-      ? `${API}/api/events?region_id=${encodeURIComponent(selectedRegionId)}&limit=100&hours=24`
-      : `${API}/api/events?limit=100&hours=24`;
-
     const [regRes, evRes] = await Promise.all([
       fetch(`${API}/api/regions`),
-      fetch(eventsUrl),
+      fetch(`${API}/api/events?limit=100&hours=24`),
     ]);
     const regData = await regRes.json();
     const evData = await evRes.json();

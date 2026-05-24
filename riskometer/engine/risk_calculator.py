@@ -2,16 +2,15 @@
 Risk Calculator — core scoring engine.
 
 Formula:
-    score = sum_top50(severity × credibility × recency_decay × mea_boost) × freq_mult
-    final  = max(score, region.min_risk_score)
-
+    score = severity × credibility × recency_decay × frequency_boost × mea_boost
+    
 Risk Levels:
-    R0: 0.0 – 3.0   (Minimal)
-    R1: 3.0 – 12.0  (Low)
-    R2: 12.0 – 35.0 (Moderate)
-    R3: 35.0 – 80.0 (Elevated)
-    R4: 80.0 – 200.0(High — alerts triggered)
-    R5: > 200.0      (Critical — maximum alert)
+    R0: 0.0 – 1.0  (Minimal)
+    R1: 1.0 – 2.0  (Low)
+    R2: 2.0 – 3.0  (Moderate)
+    R3: 3.0 – 4.0  (Elevated)
+    R4: 4.0 – 5.0  (High — alerts triggered)
+    R5: > 5.0       (Critical — maximum alert)
 """
 from __future__ import annotations
 
@@ -67,66 +66,23 @@ MEA_COUNTRY_CODES = {
     "PK", "AF",
 }
 
-# ── Keyword → event_type mapping ───────────────────────────────────────────
-# Ordered by specificity (most specific first).
+# ── Keyword → event_type mapping (for NLP-free classification) ─────────────
 KEYWORD_EVENT_MAP: list[tuple[list[str], str]] = [
-    # Airstrikes / bombardment
-    (["airstrike", "air strike", "air raid", "bombed", "bombing", "bomb blast",
-      "aerial attack", "airspace violation", "struck by", "strikes kill", "strike kills",
-      "hit by missile", "targeted strike", "precision strike"], "AIRSTRIKE"),
-    # Missiles / rockets
-    (["missile", "rocket fire", "ballistic", "scud", "projectile launched",
-      "rocket attack", "fired missiles", "intercept", "iron dome", "barrage"], "MISSILE_STRIKE"),
-    # Drones
-    (["drone attack", "drone strike", "uav", "unmanned aerial", "kamikaze drone",
-      "loitering munition", "drone swarm"], "DRONE_ATTACK"),
-    # IED / suicide bomb
-    (["ied", "roadside bomb", "improvised explosive", "suicide bomb", "car bomb",
-      "booby trap", "vest bomb", "truck bomb"], "IED_EXPLOSION"),
-    # General explosions / shelling
-    (["explosion", "blast kills", "exploded", "detonation", "shelling", "shelled",
-      "shell fire", "artillery fire", "mortar attack", "mortar fire", "bombardment",
-      "rocket barrage", "boom heard"], "EXPLOSION"),
-    # Naval
-    (["naval attack", "warship", "frigate", "destroyer", "sea mine", "ship attack",
-      "maritime strike", "tanker attack", "vessel seized", "port attack",
-      "red sea attack", "houthi ship"], "NAVAL_ATTACK"),
-    # Oil / energy infrastructure
-    (["aramco", "oil refinery", "pipeline attack", "oilfield attack",
-      "energy infrastructure", "oil facility", "gas plant attack"], "OIL_INFRASTRUCTURE_ATTACK"),
-    # Cyber
-    (["cyberattack", "cyber attack", "ransomware", "ddos attack", "malware",
-      "hacked infrastructure", "power grid hack", "critical system breach"], "CYBERATTACK"),
-    # Blockade / siege
-    (["blockade", "siege", "besieged", "surrounded", "encircled",
-      "cut off supply", "port blockade"], "BLOCKADE"),
-    # Ceasefire
-    (["ceasefire", "truce", "armistice", "peace deal", "halt in fighting",
-      "end of hostilities", "peace agreement"], "CEASEFIRE"),
-    # Protests / civil unrest
-    (["protest", "demonstrat", "riot", "uprising", "civil unrest",
-      "march against", "crowd clashes", "clashes with police"], "PROTEST"),
-    # Sanctions / economic measures
-    (["sanction", "embargo", "trade ban", "asset freeze", "economic penalty",
-      "export ban", "travel ban imposed"], "SANCTIONS"),
-    # Humanitarian
-    (["humanitarian crisis", "famine", "starvation", "mass displacement",
-      "refugee camp", "civilian casualt", "mass casualt", "mass grave"], "HUMANITARIAN_CRISIS"),
-    # Active war / military operations (broad — checked after specifics)
-    (["war ", "warfare", "ground offensive", "ground operation", "counteroffensive",
-      "troops invade", "forces enter", "military assault", "troops advance",
-      "battle for", "fighting in", "forces kill", "soldiers killed", "troops killed",
-      "military killed", "fighters killed", "attack kills", "strike kills",
-      "killed in fighting", "dead in clashes", "casualties in", "soldiers dead",
-      "troops enter", "invasion", "incursion", "conflict zone", "war zone"], "WAR"),
-    # Gunfire / ambush (lower severity than WAR)
-    (["gunfire", "shot dead", "shooting kills", "opened fire", "ambush kills",
-      "crossfire", "sniper", "executed by", "killed by gunmen"], "MILITARY_OPERATION"),
-    # Political tension / threats (catch-all for hostile signalling)
-    (["tension", "threatens", "ultimatum", "standoff", "denounce", "condemn attack",
-      "condemns killing", "warns of", "threatens retaliation", "military buildup",
-      "troops mobilize", "forces mobilise", "war alert", "emergency declared",
-      "state of emergency", "martial law", "curfew imposed"], "POLITICAL_TENSION"),
+    (["airstrike", "air strike", "bombing", "bomb", "bombed"], "AIRSTRIKE"),
+    (["missile", "rocket fire", "ballistic", "scud"], "MISSILE_STRIKE"),
+    (["drone", "uav", "unmanned"], "DRONE_ATTACK"),
+    (["ied", "roadside bomb", "improvised explosive"], "IED_EXPLOSION"),
+    (["explosion", "blast", "explode", "exploded"], "EXPLOSION"),
+    (["naval", "warship", "frigate", "destroyer", "sea mine", "ship attack"], "NAVAL_ATTACK"),
+    (["oil", "aramco", "refinery", "pipeline", "oilfield"], "OIL_INFRASTRUCTURE_ATTACK"),
+    (["cyber", "hack", "ransomware", "ddos"], "CYBERATTACK"),
+    (["blockade", "siege", "surrounded"], "BLOCKADE"),
+    (["ceasefire", "truce", "peace deal"], "CEASEFIRE"),
+    (["protest", "demonstrat", "riot", "unrest"], "PROTEST"),
+    (["sanction", "embargo", "penalty"], "SANCTIONS"),
+    (["humanitarian", "famine", "starvation", "refugee", "displaced"], "HUMANITARIAN_CRISIS"),
+    (["war ", "warfare", "conflict", "fighting", "offensive"], "WAR"),
+    (["tension", "diplomatic", "denounce", "condemn"], "POLITICAL_TENSION"),
 ]
 
 
@@ -173,9 +129,8 @@ def recalculate_all_regions(session: Session) -> None:
     """
     Main risk recalculation job.
     Reads all events from the last 48h, scores each region, writes RegionRisk rows.
-    Override-locked regions are skipped until their lock expires.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
     stmt = select(RawEvent).where(RawEvent.ingested_at >= cutoff)
     events: Sequence[RawEvent] = session.exec(stmt).all()
 
@@ -190,25 +145,14 @@ def recalculate_all_regions(session: Session) -> None:
         if rid not in region_events:
             region_events[rid] = []
 
-    now_utc = datetime.utcnow()
-
     for region_id, region_evs in region_events.items():
         region_def = REGION_MAP.get(region_id)
         if not region_def:
             continue
 
-        # Skip regions that are override-locked
-        existing = session.get(RegionRisk, region_id)
-        if existing and existing.override_locked_until and existing.override_locked_until > now_utc:
-            logger.debug(
-                f"Region {region_id} override-locked until {existing.override_locked_until}, skipping recalc"
-            )
-            continue
-
         # Compute weighted risk score
-        # Score each event individually, then take top 50 by impact.
-        # This caps the score regardless of DB accumulation, keeping it stable over time.
-        scored_events: list[tuple[float, str]] = []
+        total_score = 0.0
+        event_types: list[str] = []
 
         for ev in region_evs:
             sev = SEVERITY_MAP.get(ev.event_type, 1.0)
@@ -217,44 +161,32 @@ def recalculate_all_regions(session: Session) -> None:
                 settings.recency_decay_half_life_hours,
             )
             base = sev * ev.credibility * decay
+            # MEA boost
             if region_def.is_mea:
                 base *= settings.mea_boost_factor
-            scored_events.append((base, ev.event_type))
+            total_score += base
+            event_types.append(ev.event_type)
 
-        # Rank by impact; only the top 50 contribute to the score
-        scored_events.sort(key=lambda x: x[0], reverse=True)
-        top_events = scored_events[:50]
-        total_score = sum(s for s, _ in top_events)
-        event_types = [t for _, t in scored_events]  # All events for trend/dominant
-
-        # Frequency boost based on total event count (density signal), capped at 1.6×
+        # Apply frequency boost on top
         count = len(region_evs)
         if count > 0:
-            freq_mult = min(1.0 + math.log(1 + count) * 0.10, 1.6)
-            total_score *= freq_mult
-
-        # Apply baseline floor — strategic hot zones never drop below their minimum
-        total_score = max(total_score, region_def.min_risk_score)
+            total_score *= _frequency_boost(count) / math.log(1 + 1)  # normalise
 
         risk_level = score_to_risk_level(total_score)
-        non_unknown = [t for t in event_types if t != "UNKNOWN"]
-        dominant = max(set(non_unknown), key=non_unknown.count) if non_unknown else (event_types[0] if event_types else "")
+        dominant = max(set(event_types), key=event_types.count) if event_types else ""
 
-        # Trend: compare recent 6h event density to full 48h window
+        # Calculate trend (compare to 6h ago if possible)
+        # Simple: check if score is higher than average of last period
         trend = "stable"
         recent_cut = datetime.now(timezone.utc) - timedelta(hours=6)
-        recent_evs = [
-            e for e in region_evs
-            if (e.event_at or e.ingested_at).replace(tzinfo=timezone.utc)
-               >= recent_cut
-        ]
-        if count > 0:
-            if len(recent_evs) > count / 2:
-                trend = "escalating"
-            elif len(recent_evs) < count / 6:
-                trend = "de-escalating"
+        recent_evs = [e for e in region_evs if (e.event_at or e.ingested_at) >= recent_cut.replace(tzinfo=None) or (e.event_at or e.ingested_at).replace(tzinfo=timezone.utc) >= recent_cut]
+        if len(recent_evs) > len(region_evs) / 2 and count > 0:
+            trend = "escalating"
+        elif len(recent_evs) < len(region_evs) / 4 and count > 0:
+            trend = "de-escalating"
 
         # Upsert RegionRisk
+        existing = session.get(RegionRisk, region_id)
         if existing:
             old_level = existing.risk_level
             existing.risk_score = round(total_score, 3)

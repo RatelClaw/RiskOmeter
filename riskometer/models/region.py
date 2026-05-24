@@ -23,11 +23,6 @@ class RegionRisk(SQLModel, table=True):
     last_updated: datetime = Field(default_factory=datetime.utcnow)
     trend: str = "stable"        # "escalating", "stable", "de-escalating"
     is_mea: bool = False         # Middle East & Africa priority region
-    override_locked_until: Optional[datetime] = Field(default=None)  # Manual override lock
-    # AI validation layer — populated by risk_validator.py after each scoring cycle
-    ai_confidence: Optional[float] = Field(default=None)      # 0.0–1.0, how genuine the score is
-    ai_assessment: Optional[str] = Field(default=None)        # 1-2 sentence reasoning
-    is_baseline_only: bool = Field(default=False)             # True if score = floor, no real events
 
 
 class RegionDefinition(BaseModel):
@@ -40,4 +35,3 @@ class RegionDefinition(BaseModel):
     cloud_regions: List[str] = []
     is_mea: bool = False
     country_codes: List[str] = []  # ISO-2 country codes in region
-    min_risk_score: float = 0.0   # Baseline floor — guarantees minimum risk level even in news-quiet periods

@@ -28,14 +28,12 @@ def _run_async(coro) -> None:
 
 
 async def run_all_ingestion() -> None:
-    """Run all ingestion sources, geo-verify, then recalculate risk."""
+    """Run all ingestion sources and recalculate risk."""
     from riskometer.ingestion.gdelt import GdeltIngestor
     from riskometer.ingestion.usgs import UsgsIngestor
     from riskometer.ingestion.nasa_firms import NasaFirmsIngestor
     from riskometer.ingestion.rss import RssIngestor
     from riskometer.engine.risk_calculator import recalculate_all_regions
-    from riskometer.engine.geo_verifier import verify_and_filter
-    from riskometer.engine.region_grid import REGION_MAP
     from riskometer.storage import get_session
 
     ingestors = [
@@ -54,44 +52,30 @@ async def run_all_ingestion() -> None:
         except Exception as e:
             logger.error(f"  ❌ {ingestor.source_name}: {e}")
 
-    # ── Geo-relevance authentication layer ─────────────────────────────────
-    # Filters out events mis-assigned to wrong region (e.g. "Indians killed in Russia"
-    # assigned to New Delhi). Runs async AI verification in parallel batches.
-    all_events = await verify_and_filter(all_events, REGION_MAP)
-
-    # Persist verified events
+    # Persist events
     with get_session() as session:
         for ev in all_events:
             session.add(ev)
         session.commit()
-        logger.info(f"Persisted {len(all_events)} geo-verified events to DB")
+        logger.info(f"Persisted {len(all_events)} events to DB")
 
         # Recalculate risk scores
         recalculate_all_regions(session)
 
-        # AI validation — assess whether computed scores are genuine
-        from riskometer.engine.risk_validator import validate_risk_scores
-        await validate_risk_scores(session)
-
     _last_ingest["all"] = datetime.utcnow()
-    logger.info(f"Ingest cycle complete — {len(all_events)} verified events")
+    logger.info(f"Ingest cycle complete — {len(all_events)} total events")
 
 
 async def _gdelt_job() -> None:
     from riskometer.ingestion.gdelt import GdeltIngestor
     from riskometer.engine.risk_calculator import recalculate_all_regions
-    from riskometer.engine.geo_verifier import verify_and_filter
-    from riskometer.engine.risk_validator import validate_risk_scores
-    from riskometer.engine.region_grid import REGION_MAP
     from riskometer.storage import get_session
     evs = await GdeltIngestor().fetch()
-    evs = await verify_and_filter(evs, REGION_MAP)
     with get_session() as session:
         for ev in evs:
             session.add(ev)
         session.commit()
         recalculate_all_regions(session)
-        await validate_risk_scores(session)
     _last_ingest["gdelt"] = datetime.utcnow()
 
 
@@ -99,7 +83,7 @@ async def _usgs_job() -> None:
     from riskometer.ingestion.usgs import UsgsIngestor
     from riskometer.engine.risk_calculator import recalculate_all_regions
     from riskometer.storage import get_session
-    evs = await UsgsIngestor().fetch()  # USGS coords are precise — skip geo verify
+    evs = await UsgsIngestor().fetch()
     with get_session() as session:
         for ev in evs:
             session.add(ev)
@@ -111,32 +95,27 @@ async def _usgs_job() -> None:
 async def _rss_job() -> None:
     from riskometer.ingestion.rss import RssIngestor
     from riskometer.engine.risk_calculator import recalculate_all_regions
-    from riskometer.engine.geo_verifier import verify_and_filter
-    from riskometer.engine.risk_validator import validate_risk_scores
-    from riskometer.engine.region_grid import REGION_MAP
     from riskometer.storage import get_session
     evs = await RssIngestor().fetch()
-    evs = await verify_and_filter(evs, REGION_MAP)
     with get_session() as session:
         for ev in evs:
             session.add(ev)
         session.commit()
         recalculate_all_regions(session)
-        await validate_risk_scores(session)
     _last_ingest["rss"] = datetime.utcnow()
 
 
 async def _cleanup_job() -> None:
-    """Remove events older than 72h — keep more history for trend analysis."""
+    """Remove events older than 48h."""
     from datetime import timedelta, timezone
     from sqlmodel import delete
     from riskometer.models.event import RawEvent
     from riskometer.storage import get_session
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=72)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
     with get_session() as session:
         session.exec(delete(RawEvent).where(RawEvent.ingested_at < cutoff))
         session.commit()
-    logger.info("Cleaned up events older than 72h")
+    logger.info("Cleaned up events older than 48h")
 
 
 def start_scheduler() -> BackgroundScheduler:
